@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "filter": {
+    "type": "and",
+    "children": []
+  },
+  "name": "Mine"
+}

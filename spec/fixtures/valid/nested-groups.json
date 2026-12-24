@@ -1,0 +1,39 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "active",
+      "operator": "equals",
+      "value": true
+    },
+    {
+      "type": "or",
+      "children": [
+        {
+          "type": "filter",
+          "field": "city",
+          "operator": "equals",
+          "value": "Izmir"
+        },
+        {
+          "type": "and",
+          "children": [
+            {
+              "type": "filter",
+              "field": "city",
+              "operator": "equals",
+              "value": "Rome"
+            },
+            {
+              "type": "filter",
+              "field": "age",
+              "operator": "gt",
+              "value": 30
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

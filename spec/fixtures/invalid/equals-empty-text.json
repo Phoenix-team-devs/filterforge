@@ -1,0 +1,6 @@
+{
+  "type": "filter",
+  "field": "name",
+  "operator": "equals",
+  "value": ""
+}

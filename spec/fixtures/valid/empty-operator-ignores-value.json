@@ -1,0 +1,6 @@
+{
+  "type": "filter",
+  "field": "note",
+  "operator": "is-empty",
+  "value": ""
+}

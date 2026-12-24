@@ -1,0 +1,6 @@
+{
+  "type": "filter",
+  "field": "created",
+  "operator": "before",
+  "value": "31/12/2026"
+}

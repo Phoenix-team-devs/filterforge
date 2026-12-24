@@ -1,0 +1,12 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "name",
+      "operator": "equals",
+      "value": "Ada",
+      "caseSensitive": true
+    }
+  ]
+}
