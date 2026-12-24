@@ -1,0 +1,135 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { createPredicate, filterRows, type FieldDef, type FilterExpression } from '..';
+
+interface Person {
+  name: string;
+  age: number | null;
+  active: boolean;
+  joined: Date | string | number | null;
+}
+
+const fields: FieldDef[] = [
+  { name: 'name', label: 'Name', type: 'text' },
+  { name: 'age', label: 'Age', type: 'number' },
+  { name: 'active', label: 'Active', type: 'boolean' },
+  { name: 'joined', label: 'Joined', type: 'date' },
+];
+
+const people: Person[] = [
+  { name: 'Ada', age: 36, active: true, joined: '2026-01-14' },
+  { name: 'Bob', age: null, active: false, joined: '2026-01-15' },
+  { name: 'Cem', age: 52, active: true, joined: '2026-01-16' },
+];
+
+const leaf = (field: string, operator: string, value: unknown) =>
+  ({ type: 'filter', field, operator, value }) as FilterExpression;
+const and = (...children: FilterExpression[]): FilterExpression => ({ type: 'and', children });
+const names = (tree: FilterExpression, rows = people) =>
+  filterRows(rows, tree, { fields }).map((p) => p.name);
+
+describe('filterRows', () => {
+  it('filters by nested groups and keeps the order', () => {
+    const tree: FilterExpression = {
+      type: 'or',
+      children: [
+        and(leaf('active', 'equals', true), leaf('age', 'gt', 40)),
+        leaf('name', 'contains', 'b'),
+      ],
+    };
+    expect(names(tree)).toEqual(['Bob', 'Cem']);
+    expect(names({ ...tree, not: true })).toEqual(['Ada']);
+  });
+
+  it('returns a new array with every row for an empty filter', () => {
+    const all = filterRows(people, and(), { fields });
+    expect(all).toEqual(people);
+    expect(all).not.toBe(people);
+  });
+
+  it('ignores conditions without a value', () => {
+    expect(names(and(leaf('age', 'gt', null)))).toEqual(['Ada', 'Bob', 'Cem']);
+    expect(
+      names({ type: 'or', children: [leaf('name', 'contains', ''), leaf('name', 'equals', 'ada')] })
+    ).toEqual(['Ada']);
+  });
+
+  it.each([
+    ['joined', ['', '']],
+    ['joined', ['2026-01-15', '']],
+    ['joined', [null, '2026-01-15']],
+    ['joined', [new Date(NaN), new Date()]],
+    ['age', ['', '']],
+    ['age', [40, ' ']],
+  ])('ignores a range on %s until both ends have a value: %j', (field, range) => {
+    expect(names(leaf(field, 'between', range))).toEqual(['Ada', 'Bob', 'Cem']);
+    expect(names({ type: 'and', not: true, children: [leaf(field, 'between', range)] })).toEqual([
+      'Ada',
+      'Bob',
+      'Cem',
+    ]);
+  });
+
+  it('compares days on date fields only', () => {
+    const rows = [{ ...people[0], name: '2026-01-15T10:00:00Z' }];
+    expect(names(leaf('name', 'equals', '2026-01-15'), rows)).toEqual([]);
+  });
+
+  it('ignores empty groups', () => {
+    const empty: FilterExpression = { type: 'or', children: [] };
+    expect(names(empty)).toEqual(['Ada', 'Bob', 'Cem']);
+    expect(names(and(leaf('age', 'gt', 40), empty, { ...empty, not: true }))).toEqual(['Cem']);
+  });
+
+  it('accepts a single condition as the tree and does not change it', () => {
+    const tree = Object.freeze(leaf('joined', 'after', '2026-01-15'));
+    expect(names(tree)).toEqual(['Cem']);
+  });
+});
+
+describe.each(['America/Los_Angeles', 'Asia/Tokyo'])('date-only values in %s', (zone) => {
+  const original = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = zone;
+  });
+  afterAll(() => {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  });
+
+  // 00:30 and 23:30 local time fall on another UTC day in one of the two zones.
+  it.each([
+    ['Date', (d: Date) => d],
+    ['timestamp', (d: Date) => d.getTime()],
+    ['ISO string', (d: Date) => d.toISOString()],
+    ['date and time with a space', (d: Date) => d.toISOString().replace('T', ' ')],
+  ])('compares the local calendar day of a %s', (_name, store) => {
+    const rows = [
+      new Date(2026, 0, 14, 23, 30),
+      new Date(2026, 0, 15, 0, 30),
+      new Date(2026, 0, 15, 23, 30),
+      new Date(2026, 0, 16, 0, 30),
+    ].map((d, i) => ({ ...people[0], name: String(i), joined: store(d) }));
+
+    expect(names(leaf('joined', 'equals', '2026-01-15'), rows)).toEqual(['1', '2']);
+    expect(names(leaf('joined', 'not-equals', '2026-01-15'), rows)).toEqual(['0', '3']);
+    expect(names(leaf('joined', 'before', '2026-01-15'), rows)).toEqual(['0']);
+    expect(names(leaf('joined', 'after', '2026-01-15'), rows)).toEqual(['3']);
+    expect(names(leaf('joined', 'between', ['2026-01-15', '2026-01-16']), rows)).toEqual([
+      '1',
+      '2',
+      '3',
+    ]);
+  });
+
+  it('still compares exact moments when the filter value has a time', () => {
+    const rows = [{ ...people[0], joined: new Date('2026-01-15T10:00:00Z') }];
+    expect(names(leaf('joined', 'after', '2026-01-15T09:59:00Z'), rows)).toHaveLength(1);
+    expect(names(leaf('joined', 'after', '2026-01-15T10:00:00Z'), rows)).toHaveLength(0);
+  });
+});
+
+it('createPredicate tests one row and leaves empty dates out', () => {
+  const test = createPredicate<Person>(leaf('joined', 'before', '2030-01-01'), { fields });
+  expect(test(people[0])).toBe(true);
+  expect(test({ ...people[0], joined: null })).toBe(false);
+});
