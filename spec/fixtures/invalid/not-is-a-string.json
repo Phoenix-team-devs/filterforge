@@ -1,0 +1,12 @@
+{
+  "type": "and",
+  "not": "true",
+  "children": [
+    {
+      "type": "filter",
+      "field": "city",
+      "operator": "equals",
+      "value": "Izmir"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "shift",
+      "operator": "after",
+      "value": "09:15"
+    },
+    {
+      "type": "filter",
+      "field": "shift",
+      "operator": "between",
+      "value": ["09:00", "17:30:59"]
+    }
+  ]
+}

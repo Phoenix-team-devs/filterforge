@@ -1,0 +1,6 @@
+{
+  "type": "filter",
+  "field": "price",
+  "operator": "between",
+  "value": [1, 2, 3]
+}

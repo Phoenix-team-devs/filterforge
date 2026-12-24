@@ -1,0 +1,27 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "city",
+      "operator": "equals",
+      "value": "Izmir"
+    },
+    {
+      "type": "or",
+      "children": [
+        {
+          "type": "and",
+          "children": [
+            {
+              "type": "filter",
+              "field": "price",
+              "operator": "gt",
+              "value": "x"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

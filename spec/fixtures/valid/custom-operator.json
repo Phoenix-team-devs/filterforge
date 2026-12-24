@@ -1,0 +1,23 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "price",
+      "operator": "is-even",
+      "value": null
+    },
+    {
+      "type": "filter",
+      "field": "price",
+      "operator": "near",
+      "value": [10, null]
+    },
+    {
+      "type": "filter",
+      "field": "name",
+      "operator": "sounds-like",
+      "value": "Ada"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "type": "filter",
+  "field": "price",
+  "operator": "near",
+  "value": {
+    "value": 10
+  }
+}

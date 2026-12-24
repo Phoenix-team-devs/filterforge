@@ -1,0 +1,6 @@
+{
+  "type": "filter",
+  "field": "created",
+  "operator": "after",
+  "value": "0000-01-01"
+}

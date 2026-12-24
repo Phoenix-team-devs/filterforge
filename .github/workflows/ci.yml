@@ -28,7 +28,7 @@ jobs:
 
       - name: Only known top-level files are tracked
         run: |
-          allowed='^(\.github|__tests__|packages|samples|scripts)/'
+          allowed='^(\.github|__tests__|packages|samples|scripts|spec)/'
           allowed+='|^(\.eslintrc\.cjs|\.gitignore|\.prettierignore|\.prettierrc|LICENSE|README\.md)$'
           allowed+='|^(package\.json|package-lock\.json|tsconfig\.json|vitest\.config\.ts)$'
           if git -c core.quotePath=false ls-files | grep -vE "$allowed"; then

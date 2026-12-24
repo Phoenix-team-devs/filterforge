@@ -1,0 +1,17 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "price",
+      "operator": "equals",
+      "value": 10
+    },
+    {
+      "type": "filter",
+      "field": "price",
+      "operator": "not-equals",
+      "value": 0
+    }
+  ]
+}

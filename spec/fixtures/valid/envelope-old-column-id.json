@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "filter": {
+    "type": "or",
+    "children": [
+      {
+        "type": "filter",
+        "columnId": "price",
+        "operator": "gt",
+        "value": 5
+      },
+      {
+        "type": "filter",
+        "field": "price",
+        "operator": "lt",
+        "value": 1
+      }
+    ]
+  }
+}

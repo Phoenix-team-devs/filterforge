@@ -1,0 +1,17 @@
+{
+  "type": "or",
+  "children": [
+    {
+      "type": "filter",
+      "field": "note",
+      "operator": "is-empty",
+      "value": null
+    },
+    {
+      "type": "filter",
+      "field": "note",
+      "operator": "is-not-empty",
+      "value": null
+    }
+  ]
+}
