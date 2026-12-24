@@ -1,0 +1,67 @@
+# FilterForge CI. Runs on every pull request and on every push to main.
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  required-checks:
+    name: Required checks (lint, type-check, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Only known top-level files are tracked
+        run: |
+          allowed='^(\.github|__tests__|packages|samples|scripts)/'
+          allowed+='|^(\.eslintrc\.cjs|\.gitignore|\.prettierignore|\.prettierrc|LICENSE|README\.md)$'
+          allowed+='|^(package\.json|package-lock\.json|tsconfig\.json|vitest\.config\.ts)$'
+          if git -c core.quotePath=false ls-files | grep -vE "$allowed"; then
+            echo "::error::Unexpected files are tracked. Remove them, or add them to the list in ci.yml."
+            exit 1
+          fi
+          # Inside the code folders: no dot files or folders, and no notes beyond the package docs.
+          if git -c core.quotePath=false ls-files | grep -E '^(__tests__|packages|samples|scripts)/' |
+            grep -E '/\.|\.md$' | grep -vE '/(README|CHANGELOG|THIRD-PARTY-NOTICES)\.md$'; then
+            echo "::error::Unexpected files are tracked inside a code folder."
+            exit 1
+          fi
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Type-check
+        run: npm run type-check
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
