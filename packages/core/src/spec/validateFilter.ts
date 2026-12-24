@@ -103,8 +103,9 @@ const VALUE_RULES = new Map([
  * Checks a parsed JSON filter and returns the filter tree, ready to evaluate.
  *
  * Accepts a bare tree or the envelope `{ version: 1, filter }`. In the returned tree the old
- * `columnId` is renamed to `field`, and a number given to `starts-with` becomes a string. Operators that are not built in are accepted, whether or not
- * they are registered here. Never throws for parsed JSON; `errors` lists every problem found.
+ * `columnId` is renamed to `field`, and a number given to `starts-with` becomes a string. Operators
+ * that are not built in are accepted, whether or not they are registered here. Never throws for
+ * parsed JSON; `errors` lists every problem found.
  */
 export function validateFilter(json: unknown): FilterValidationResult {
   const errors: FilterValidationError[] = [];
@@ -177,7 +178,8 @@ export function validateFilter(json: unknown): FilterValidationResult {
 
     let normalized = value as FilterLeafValue;
     if (rule === IGNORED) normalized = null;
-    if (rule === STARTS_WITH) normalized = String(value);
+    // Only a number: `String` throws for some objects, and this also runs for a refused value.
+    if (rule === STARTS_WITH && isNumber(value)) normalized = String(value);
 
     return {
       type: 'filter',
@@ -190,7 +192,12 @@ export function validateFilter(json: unknown): FilterValidationResult {
 
   let tree: unknown = json;
   let path = '';
-  if (isObject(json) && json.type === undefined) {
+  // Without `type` and without an envelope property it is a tree that lacks its `type`.
+  if (
+    isObject(json) &&
+    json.type === undefined &&
+    (json.version !== undefined || json.filter !== undefined)
+  ) {
     checkKeys(json, ['version', 'filter'], '');
     if (json.version !== FILTER_SPEC_VERSION) {
       fail('/version', `"version" must be ${FILTER_SPEC_VERSION}.`);

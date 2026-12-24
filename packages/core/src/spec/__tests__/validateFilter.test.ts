@@ -206,6 +206,33 @@ describe('validateFilter', () => {
     }
   });
 
+  it('answers instead of throwing for a value that cannot be turned into text', () => {
+    let deep: unknown = [];
+    for (let i = 0; i < 100_000; i++) deep = [deep];
+    const values = [{ toString: 1 }, deep];
+    for (const operator of [...listOperators().map((o) => o.key), 'custom']) {
+      for (const value of values) {
+        const result = validateFilter(leaf(operator, value));
+        if (operator === 'is-empty' || operator === 'is-not-empty') {
+          expect(result.ok, operator).toBe(true); // Their value is ignored.
+        } else {
+          expect(
+            result.errors.map((e) => e.path),
+            operator
+          ).toEqual(['/value']);
+        }
+      }
+    }
+  });
+
+  it('names the missing type, or the missing half of an envelope', () => {
+    const paths = (json: unknown) => validateFilter(json).errors.map((e) => e.path);
+    expect(paths({ children: [] })).toEqual(['/type']);
+    expect(paths({})).toEqual(['/type']);
+    expect(paths({ version: 1 })).toEqual(['/filter']);
+    expect(paths({ filter: leaf('gt', 1) })).toEqual(['/version']);
+  });
+
   it('refuses a tree nested too deep instead of overflowing the stack', () => {
     const nest = (levels: number) => {
       let tree: unknown = leaf('gt', 1);

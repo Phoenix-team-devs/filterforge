@@ -126,6 +126,10 @@ if (result.ok) {
 server must still check that the user may filter by a field, and must never build SQL from the text of a
 filter.
 
+In other languages, use the JSON Schema. Its date and time patterns need a regular expression engine with
+negative lookahead, `(?!...)`. JavaScript and .NET have it. The standard engines of Go and Rust do not, so there
+use a schema library that lets you choose the engine.
+
 ## Fixtures
 
 Every file in [`fixtures/valid`](fixtures/valid) is a valid document and every file in

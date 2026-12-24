@@ -35,9 +35,10 @@ jobs:
             echo "::error::Unexpected files are tracked. Remove them, or add them to the list in ci.yml."
             exit 1
           fi
-          # Inside the code folders: no dot files or folders, and no notes beyond the package docs.
-          if git -c core.quotePath=false ls-files | grep -E '^(__tests__|packages|samples|scripts)/' |
-            grep -E '/\.|\.md$' | grep -vE '/(README|CHANGELOG|THIRD-PARTY-NOTICES)\.md$'; then
+          # Inside these folders: no dot files or folders, and no notes beyond the package docs and the spec.
+          if git -c core.quotePath=false ls-files | grep -E '^(__tests__|packages|samples|scripts|spec)/' |
+            grep -E '/\.|\.md$' |
+            grep -vE '/(README|CHANGELOG|THIRD-PARTY-NOTICES)\.md$|^spec/filter-json-v1\.md$'; then
             echo "::error::Unexpected files are tracked inside a code folder."
             exit 1
           fi
