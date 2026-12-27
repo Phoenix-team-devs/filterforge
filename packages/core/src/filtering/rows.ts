@@ -1,7 +1,7 @@
 /**
  * Filtering plain JavaScript objects with a filter tree.
  */
-import { evaluateFilterExpression, isFilterActive } from './evaluator';
+import { evaluateFilterExpression, isFilterActive, type ColumnFilterContext } from './evaluator';
 import type { FilterExpression, FilterLeaf, FilterOperator } from './types';
 
 export type FieldType = 'text' | 'number' | 'date' | 'boolean' | 'select';
@@ -33,12 +33,20 @@ export interface RowFilterOptions {
  * Conditions without a value yet and empty groups are ignored. On a `'date'` field, a `YYYY-MM-DD` filter value
  * matches the calendar day in the local time zone, whether the row holds a `Date`, a timestamp or
  * an ISO string. A range compares days only when both ends are `YYYY-MM-DD`.
+ *
+ * On a `'text'` or `'select'` field, a value such as `09:15` is compared as text, not as a time.
  */
 export function createPredicate<Row extends object>(
   tree: FilterExpression,
   { fields }: RowFilterOptions
 ): (row: Row) => boolean {
   const dateFields = new Set(fields.filter((f) => f.type === 'date').map((f) => f.name));
+  // Tells `equals` and `not-equals` that a value shaped like a time is text in these fields.
+  const columnContext = new Map<string, ColumnFilterContext>(
+    fields
+      .filter((f) => f.type === 'text' || f.type === 'select')
+      .map((f) => [f.name, { isText: true }])
+  );
   // Leaves that compare calendar days read their field through this map.
   const dayFields = new Map<string, string>();
 
@@ -56,10 +64,11 @@ export function createPredicate<Row extends object>(
   const prepared = prepare(tree);
   return (row) => {
     const values = row as Record<string, unknown>;
-    return evaluateFilterExpression(prepared, row, (field) => {
+    const getValue = (field: string) => {
       const dayField = dayFields.get(field);
       return dayField === undefined ? values[field] : toLocalDay(values[dayField]);
-    });
+    };
+    return evaluateFilterExpression(prepared, row, getValue, { columnContext });
   };
 }
 

@@ -7,18 +7,20 @@ import type { FieldFormat } from '../formatting/types';
 import { getOperatorDefinition } from './operatorRegistry';
 
 /**
- * Per-field context: the field's display format and the default locale, passed down to the
+ * Per-field context: the field's display format, the default locale and whether it holds text, passed down to the
  * operators. Optional everywhere — `undefined` falls back to the no-format operator path (direct ISO matching).
  */
 export interface ColumnFilterContext {
   columnFormat?: FieldFormat;
   defaultLocale?: string;
+  /** `true` when the field holds text, so a value such as `09:15` is not read as a time. */
+  isText?: boolean;
 }
 
 export interface EvaluateFilterExpressionOptions {
   /**
    * Context per field name. When omitted, operators receive
-   * `columnFormat: undefined` and `defaultLocale: undefined` — equivalent to
+   * `columnFormat`, `defaultLocale` and `isText` as `undefined` — equivalent to
    * the behavior before format-aware coercion.
    */
   columnContext?: ReadonlyMap<string, ColumnFilterContext>;
@@ -98,6 +100,7 @@ function evalLeaf(
     caseSensitive,
     columnFormat: ctx?.columnFormat,
     defaultLocale: ctx?.defaultLocale,
+    isText: ctx?.isText,
   });
 }
 
