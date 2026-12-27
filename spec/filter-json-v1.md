@@ -62,7 +62,7 @@ Groups can be nested up to 100 deep. A reader may refuse a document that goes de
 | Operator | Value |
 | --- | --- |
 | `contains`, `not-contains`, `starts-with`, `ends-with` | string, not empty |
-| `equals`, `not-equals` | string (not empty), number, `true` or `false`; a date is a string |
+| `equals`, `not-equals` | string (not empty), number, `true` or `false`; a date is a string, and must exist on a date field |
 | `gt`, `gte`, `lt`, `lte` | number |
 | `before`, `after` | date, date and time, or time of day |
 | `between` | array of two numbers, two dates, two dates with a time, or two times; not a mix |
@@ -70,6 +70,10 @@ Groups can be nested up to 100 deep. A reader may refuse a document that goes de
 
 `between` includes both ends, and the order of the two values does not matter: `["22:00", "06:00"]` is the time from
 06:00 to 22:00, not the night.
+
+Date and time fields use `equals`, `not-equals`, `before`, `after`, `between`, `is-empty` and `is-not-empty`. The
+format does not know the type of a field, so a text operator there is still a valid document.
+`filterRows` and `createPredicate` of `@filterforge/core` skip such a condition.
 
 To find empty values use `is-empty`, not `equals` with an empty string.
 
@@ -90,8 +94,15 @@ document instead, because skipping a condition returns more rows.
   wherever it is read, so a saved filter does not move to another day in another time zone.
 - **A date and time** is `YYYY-MM-DDTHH:mm`, with optional seconds, and an optional `Z` or offset such as
   `+03:30`, up to 14 hours. Without an offset it is local time.
+- On a text or select field, `before`, `after` and a `between` of dates match nothing: text is not a date.
 - **A time of day** is `HH:mm` or `HH:mm:ss`, in 24-hour form. On a text or select field, `equals` and `not-equals`
   compare such a value, and a date-shaped one, as text.
+- A date or time stands for all of what is written: `2026-01-15` is the whole day, `09:15` is 09:15:00 to
+  09:15:59, and `09:15:30` is that whole second. So `equals` with `09:15` matches 09:15:30, `after` with `09:15`
+  starts at 09:16, and `between` with `17:00` as its later end includes 17:00:30.
+- A date that does not exist, such as `2026-02-30`, is an error in `before`, `after` and `between`. In `equals`
+  and `not-equals` the value can be any text, because the format does not know which fields hold dates. A
+  reader that knows the fields should refuse such a date on a date field.
 - Dates in a display format, such as `31/12/2026`, are not part of the format. `before`, `after` and `between`
   refuse them. `equals` cannot tell them from other text, so there they are accepted and match nothing useful.
 
@@ -123,7 +134,9 @@ if (result.ok) {
 }
 ```
 
-`validateFilter` checks the format only. It does not know which fields or custom operators your app has. A
+`validateFilter` checks the format. It does not know which custom operators your app has, and it knows the
+fields only when you pass them: `validateFilter(json, { fields })` also refuses a date that does not exist in
+`equals` and `not-equals` on a date field. A
 server must still check that the user may filter by a field, and must never build SQL from the text of a
 filter.
 

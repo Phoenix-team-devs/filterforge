@@ -1,62 +1,304 @@
 /**
- * Typed-value-to-ISO partial-date parser + predicate evaluator.
- *
- * Parses a user-typed string against a field's `displayFormat`
- * token (the `date-fns` / `react-datepicker`-compatible token string produced
- * by `resolveDisplayDateFormat`) into a structured partial date predicate
- * that can be applied cheaply against a cell's ISO `YYYY-MM-DD` string.
- *
- * The parser runs ONCE per filter-leaf change (per keystroke), not per row.
- * Per-row work is dominated by `cellValue.toISOString().slice(0, 10)` plus
- * cheap string-slice comparisons (~O(1) per row).
- *
- * Pure-core (no React imports). Governed by the `coreBoundary` constraint.
- *
- * **Token vocabulary** (case-insensitive — `date-fns` uses lowercase
- * `yyyy/MM/dd`, but the examples and consumer-readable docs use uppercase
- * `YYYY/MM/DD`; both are accepted):
- * - `YYYY` / `yyyy` — 4-digit year.
- * - `MM` — zero-padded month (1-12 → `01`-`12`).
- * - `M` — month (1-12).
- * - `DD` / `dd` — zero-padded day (1-31 → `01`-`31`).
- * - `D` / `d` — day (1-31).
- * - Any non-alphanumeric character is treated as a literal separator.
- *
- * **ISO-shape bypass**: if the typed string matches an ISO
- * prefix shape (`YYYY` / `YYYY-MM` / `YYYY-MM-DD`), the parser short-circuits
- * to a bypass predicate that uses direct ISO `startsWith` / equality — the
- * direct ISO matching is preserved across all locales without per-locale parser
- * involvement.
+ * Reads the dates and times of a filter: ISO text, and text typed the way the field shows it.
  */
+import {
+  getDisplayDateFormatter,
+  type ResolveDisplayDateFormatInput,
+} from '../formatting/displayDateFormat';
 
-/**
- * Parsed typed-date predicate. Captures the parsed components plus an
- * ISO-bypass flag for the short-circuit path.
- */
-export interface TypedDatePredicate {
-  /** When `true`, the predicate is the direct-ISO `startsWith` form. */
-  isoShapeBypass?: boolean;
-  /** ISO prefix to compare against (only set when `isoShapeBypass` is true). */
-  iso?: string;
-  /** Parsed year as a 4-character zero-padded string, or `undefined`. */
-  year?: string;
-  /** Parsed month as a 2-character zero-padded string (`'01'`-`'12'`), or `undefined`. */
-  month?: string;
-  /** Parsed day as a 2-character zero-padded string (`'01'`-`'31'`), or `undefined`. */
-  day?: string;
+/* ------------------------------------------------------------------ */
+/* ISO text                                                            */
+/* ------------------------------------------------------------------ */
+
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})/;
+
+/** Midnight UTC of a day of the Gregorian calendar, or `NaN` when the day does not exist. */
+function utcDay(year: number, month: number, day: number): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day); // `Date.UTC` reads the years 0-99 as 1900-1999.
+  const exists = date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return exists ? date.getTime() : Number.NaN;
 }
 
 /**
- * ISO-prefix shape sniff. Matches `YYYY` / `YYYY-MM` / `YYYY-MM-DD` exactly
- * — but the bare 4-digit year-prefix case is restricted to first-digit
- * `1` or `2` (covering years 1000-2999, the practical product window). The
- * restriction distinguishes year prefixes (`1994`, `2026`) from separator-
- * elision MM+DD inputs (`0919` as `MM=09, DD=19`) which
- * begin with `0` or `3-9`. Year prefixes with `-MM` or `-MM-DD` continuation
- * accept any 4-digit shape (the `-` separator makes the intent
- * unambiguous).
+ * `Date.parse`, but `NaN` for text that starts with a day that does not exist: engines read
+ * `2026-02-30` as 2 March.
  */
-const ISO_SHAPE_RE = /^(?:[12]\d{3}|\d{4}-\d{2}(?:-\d{2})?)$/;
+export function parseDateText(text: string): number {
+  const iso = ISO_DAY.exec(text);
+  if (iso && Number.isNaN(utcDay(Number(iso[1]), Number(iso[2]), Number(iso[3])))) {
+    return Number.NaN;
+  }
+  return Date.parse(text);
+}
+
+/* ------------------------------------------------------------------ */
+/* Text in the field's display format                                  */
+/* ------------------------------------------------------------------ */
+
+/** What was typed: a day of the Gregorian calendar, a time of day, or both. */
+export interface TypedDateTime {
+  day?: { year: number; month: number; day: number };
+  time?: { hour: number; minute: number; second?: number };
+}
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+const DATE_STYLES = ['short', 'medium', 'long', 'full'] as const;
+
+/** Digits of any script as `0`-`9`. */
+function toLatinDigits(text: string): string {
+  return text.replace(/(?![0-9])\p{Nd}/gu, (digit) => {
+    // Unicode keeps the ten digits of a script together, in order.
+    let value = 0;
+    while (/^\p{Nd}$/u.test(String.fromCodePoint(digit.codePointAt(0)! - value - 1))) value++;
+    return String(value % 10);
+  });
+}
+
+/** Latin digits, no invisible marks, one kind of space, lower case. */
+const normalize = (text: string): string =>
+  toLatinDigits(text.normalize('NFKC').replace(/\p{Cf}/gu, '')).toLowerCase();
+
+/**
+ * ISO text typed in the field's own digits, with Latin digits. A date stays as it is in a field with
+ * another calendar: there `۱۴۰۴-۱۲-۱۴` is a day of that calendar. A year of a Persian field that is
+ * far ahead of its calendar, as in `۲۰۲۶-۰۳-۰۵`, is an ISO year.
+ */
+export function isoWithLatinDigits(text: string, input: ResolveDisplayDateFormatInput): string {
+  const latin = toLatinDigits(text);
+  if (latin === text || /^\d{2}:/.test(latin)) return latin;
+  const { calendar } = getDisplayDateFormatter(input).resolvedOptions();
+  const isoYear = calendar === 'persian' && Number.parseInt(latin, 10) > 1700;
+  return calendar === 'gregory' || isoYear ? latin : text;
+}
+
+const WORD = /[\p{L}\p{M}]+/gu;
+const numbersIn = (text: string): string[] => text.match(/\d+/g) ?? [];
+const wordsIn = (text: string): string[] => text.match(WORD) ?? [];
+/** Whether the words of `phrase` stand next to each other in `words`. */
+const hasPhrase = (words: readonly string[], phrase: readonly string[]): boolean =>
+  ` ${words.join(' ')} `.includes(` ${phrase.join(' ')} `);
+
+type Parts = readonly Intl.DateTimeFormatPart[];
+const textOf = (parts: Parts, type: Intl.DateTimeFormatPartTypes): string =>
+  normalize(parts.find((p) => p.type === type)?.value ?? '');
+
+/** The month name with whatever the format attaches to it: Hebrew shows `במאי`, not `מאי`. */
+function monthWithAffixes(parts: Parts): string[] {
+  let text = '';
+  let from = 0;
+  let to = 0;
+  for (const { type, value } of parts) {
+    if (type === 'month') from = text.length;
+    text += normalize(value);
+    if (type === 'month') to = text.length;
+  }
+  return [...text.matchAll(WORD)]
+    .filter((m) => m.index! < to && m.index! + m[0].length > from)
+    .map((m) => m[0]);
+}
+
+/**
+ * Finds the day that `format` shows with this day, month and year, as midnight UTC. Going through
+ * the format covers month names and other calendars, and never finds a day that does not exist.
+ *
+ * Known limit: calendars that need an era (Japanese, Minguo) or letters as digits (Hebrew) are not
+ * read; ISO dates work there.
+ */
+function findDay(
+  format: Intl.DateTimeFormat,
+  typed: { year: string; month?: string; day: string },
+  words: readonly string[]
+): number | undefined {
+  const { locale } = format.resolvedOptions();
+  // `format` itself can show a year as two digits.
+  const long = getDisplayDateFormatter({ formatType: 'date', dateStyle: 'long', locale }, 'UTC');
+  const yearOf = (ms: number) => Number(textOf(long.formatToParts(ms), 'year'));
+
+  const start = utcDay(2000, 1, 1);
+  const century = Math.floor(yearOf(start) / 100) * 100;
+  // Two digits mean a year from 1950 to 2049, as in Chrome's `Date.parse`.
+  const short = typed.year.length === 2;
+  const years = short
+    ? [-100, 0, 100].map((shift) => century + shift + Number(typed.year))
+    : [Number(typed.year)];
+
+  for (const year of years) {
+    // Step to the year. Its length depends on the calendar, so correct the step a few times.
+    let near = start;
+    for (let i = 0; i < 20 && yearOf(near) !== year; i++) {
+      near += Math.round((year - yearOf(near)) * 365.2425) * DAY_MS;
+      if (!(Math.abs(near) < 8e15)) return undefined;
+    }
+    for (let shift = -400; shift <= 400; shift++) {
+      const ms = near + shift * DAY_MS;
+      const parts = format.formatToParts(ms);
+      if (Number(textOf(parts, 'day')) !== Number(typed.day)) continue;
+      const month = textOf(parts, 'month');
+      const sameMonth =
+        typed.month === undefined
+          ? hasPhrase(words, wordsIn(month)) || hasPhrase(words, monthWithAffixes(parts))
+          : Number(numbersIn(month)[0]) === Number(typed.month);
+      if (!sameMonth || yearOf(ms) !== year) continue;
+      const gregorian = new Date(ms).getUTCFullYear();
+      if (!short || (gregorian >= 1950 && gregorian <= 2049)) return ms;
+    }
+  }
+  return undefined;
+}
+
+/** Reads hour, minute and second, with the AM or PM of the field's language when it was typed. */
+function readTime(
+  numbers: readonly string[],
+  words: readonly string[],
+  input: ResolveDisplayDateFormatInput
+): TypedDateTime['time'] {
+  if (numbers.length !== 2 && numbers.length !== 3) return undefined;
+  const own = getDisplayDateFormatter({ ...input, formatType: 'time' }, 'UTC');
+  // `9:5` is not finished, unless the field shows minutes like that (Korean: `9시 5분`).
+  const least = textOf(own.formatToParts(0), 'minute').length;
+  if (numbers.some((n, i) => n.length > 2 || (i > 0 && n.length < least))) return undefined;
+  const [hour, minute, second] = numbers.map(Number);
+  if (minute > 59 || (second ?? 0) > 59) return undefined;
+
+  for (const clock of [own, twelveHourClock(input)]) {
+    for (let h = 0; h < 24; h++) {
+      const parts = clock.formatToParts(h * HOUR_MS);
+      const period = wordsIn(textOf(parts, 'dayPeriod'));
+      if (period.length > 0 && hasPhrase(words, period) && Number(textOf(parts, 'hour')) === hour) {
+        return { hour: h, minute, second };
+      }
+    }
+  }
+  if (hour === 24 && input.hourCycle === 'h24') return { hour: 0, minute, second };
+  return hour < 24 ? { hour, minute, second } : undefined;
+}
+
+const twelveHourClock = (input: ResolveDisplayDateFormatInput) =>
+  getDisplayDateFormatter({ ...input, formatType: 'time', hourCycle: 'h12' }, 'UTC');
+
+function readTyped(typed: string, input: ResolveDisplayDateFormatInput): TypedDateTime | undefined {
+  let text = normalize(typed);
+  // An era or a time zone the field shows can hold digits that are no part of the value: `GMT+4`.
+  for (const month of [0, 6]) {
+    const parts = getDisplayDateFormatter(input).formatToParts(new Date(2026, month, 1));
+    for (const type of ['era', 'timeZoneName'] as const)
+      text = text.replace(textOf(parts, type), ' ');
+  }
+  const words = wordsIn(text);
+  const numbers = numbersIn(text);
+
+  /** Refuses a value with a word the field would not show for it. */
+  const checked = (value: TypedDateTime, ...shown: string[]): TypedDateTime | undefined => {
+    const { day = { year: 2000, month: 1, day: 1 }, time } = value;
+    const moment = new Date(day.year, day.month - 1, day.day, time?.hour ?? 0, time?.minute ?? 0);
+    shown.push(getDisplayDateFormatter(input).format(moment));
+    if (time) shown.push(twelveHourClock(input).format(time.hour * HOUR_MS));
+    const known = new Set(shown.flatMap((s) => wordsIn(normalize(s))));
+    return words.every((word) => known.has(word)) ? value : undefined;
+  };
+
+  if (input.formatType === 'time') {
+    const time = readTime(numbers, words, input);
+    return time && checked({ time });
+  }
+
+  const hasTime = input.formatType === 'datetime';
+  const fieldParts = getDisplayDateFormatter(input).formatToParts(0);
+  const at = (type: 'hour' | 'day') => fieldParts.findIndex((p) => p.type === type);
+  const timeFirst = hasTime && at('hour') < at('day'); // Vietnamese: `14:05 5/3/26`
+
+  // The field's own style first, then the other ways its language writes a date.
+  for (const dateStyle of new Set([input.dateStyle ?? 'short', ...DATE_STYLES])) {
+    const format = getDisplayDateFormatter({ ...input, formatType: 'date', dateStyle }, 'UTC');
+    const parts = format.formatToParts(0);
+    const named = numbersIn(textOf(parts, 'month')).length === 0;
+    const order = parts
+      .map((p) => p.type)
+      .filter((t) => t === 'year' || t === 'day' || (t === 'month' && !named));
+
+    // `12252026`: the separators can be left out.
+    const digits = /^\d{8}$/.test(text.trim()) && order.length === 3 ? text.trim() : '';
+    let from = 0;
+    const all = digits
+      ? order.map((t) => digits.slice(from, (from += t === 'year' ? 4 : 2)))
+      : numbers;
+
+    const timeCount = all.length - order.length;
+    if (timeCount !== 0 && !(hasTime && (timeCount === 2 || timeCount === 3))) continue;
+    const dateNumbers = timeFirst ? all.slice(timeCount) : all.slice(0, order.length);
+    const timeNumbers = timeFirst ? all.slice(0, timeCount) : all.slice(order.length);
+
+    const numberOf = (t: (typeof order)[number]): string | undefined =>
+      dateNumbers[order.indexOf(t)];
+    const [year, month, day] = [numberOf('year'), numberOf('month'), numberOf('day')];
+    if (!year || !day || (year.length !== 2 && year.length !== 4)) continue;
+    if (day.length > 2 || (month ?? '').length > 2) continue;
+
+    const time = timeCount > 0 ? readTime(timeNumbers, words, input) : undefined;
+    if (timeCount > 0 && !time) continue;
+    const ms = findDay(format, { year, month, day }, words);
+    if (ms === undefined) continue;
+
+    const date = new Date(ms);
+    const value = checked(
+      {
+        day: {
+          year: date.getUTCFullYear(),
+          month: date.getUTCMonth() + 1,
+          day: date.getUTCDate(),
+        },
+        time,
+      },
+      format.format(ms),
+      textOf(format.formatToParts(ms), 'month'),
+      getDisplayDateFormatter({ ...input, formatType: 'date', dateStyle: 'full' }).format(
+        new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+      )
+    );
+    if (value) return value;
+  }
+  return undefined;
+}
+
+// The operators ask for the same text once per row.
+const typedCache = new Map<string, TypedDateTime | undefined>();
+
+/**
+ * Reads a complete date, time, or both, typed the way the field shows it: its order, month names,
+ * digits and calendar. `undefined` when it is not complete, not in that format or does not exist.
+ */
+export function parseTypedDateTime(
+  typed: string,
+  input: ResolveDisplayDateFormatInput
+): TypedDateTime | undefined {
+  const { formatType, locale, defaultLocale, dateStyle, timeStyle, hour12, hourCycle } = input;
+  const key = JSON.stringify([
+    typed,
+    formatType,
+    locale ?? defaultLocale,
+    dateStyle,
+    timeStyle,
+    hour12,
+    hourCycle,
+  ]);
+  if (!typedCache.has(key)) {
+    if (typedCache.size >= 10_000) typedCache.clear();
+    typedCache.set(key, readTyped(typed, input));
+  }
+  return typedCache.get(key);
+}
+
+/* ------------------------------------------------------------------ */
+/* A complete date against a format token string, for date inputs       */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Token vocabulary of a display format, as `resolveDisplayDateFormat` produces it:
+ * - `yyyy` / `YYYY`: year. `MM` / `M`: month. `dd` / `DD` / `d` / `D`: day.
+ * - Any non-alphanumeric character is a separator.
+ */
 
 /** Token kinds recognized inside a `displayFormat` string. */
 type TokenKind = 'year' | 'month' | 'day' | 'separator';
@@ -152,9 +394,8 @@ function tokenizeFormat(displayFormat: string): FormatToken[] {
 
 /**
  * Walk the typed string against the tokenized format, consuming digits into
- * year / month / day components. Returns `null` if any component value is
- * invalid (e.g., month=99, day=32) or if the typed string contains no
- * recognizable digits at all (garbage input).
+ * year / month / day components. Returns `null` if the typed string contains no
+ * recognizable digits at all (garbage input). The caller checks the ranges.
  *
  * Lenient-separator policy: separator-elision is
  * supported. Typing `0919` against `MM/DD/YYYY` is consumed as
@@ -229,95 +470,7 @@ function walkTyped(
     return null;
   }
 
-  // Validate + normalize per component.
-  let normalizedYear: string | undefined;
-  let normalizedMonth: string | undefined;
-  let normalizedDay: string | undefined;
-
-  if (buffers.year != null) {
-    // Year is treated as a prefix — preserve digits verbatim. The predicate
-    // matches `iso.slice(0, year.length) === year` so `'19'` matches all
-    // 19xx years, and `'1994'` matches 1994 exactly.
-    normalizedYear = buffers.year;
-  }
-  if (buffers.month != null) {
-    const buf = buffers.month;
-    if (buf.length === 2) {
-      // Full 2-digit month must be valid (01-12).
-      const m = Number(buf);
-      if (!Number.isFinite(m) || m < 1 || m > 12) return null;
-      normalizedMonth = m < 10 ? `0${m}` : String(m);
-    } else {
-      // 1-digit month — preserve verbatim. The predicate evaluator
-      // treats single-digit MM/DD as a PREFIX-OR-PADDED match: `1`
-      // → matches `'01'` (January exact) OR any month-string starting
-      // with `'1'` (`'10'`/`'11'`/`'12'` → Oct/Nov/Dec). `0` → matches
-      // `'01'`-`'09'` via the startsWith branch. This delivers monotonic
-      // live-narrowing as the user types — every keystroke is a strict
-      // narrowing of the previous one.
-      normalizedMonth = buf;
-    }
-  }
-  if (buffers.day != null) {
-    const buf = buffers.day;
-    if (buf.length === 2) {
-      const d = Number(buf);
-      if (!Number.isFinite(d) || d < 1 || d > 31) return null;
-      normalizedDay = d < 10 ? `0${d}` : String(d);
-    } else {
-      // 1-digit day — preserve verbatim. Same PREFIX-OR-PADDED semantic
-      // as month above.
-      normalizedDay = buf;
-    }
-  }
-
-  return {
-    year: normalizedYear,
-    month: normalizedMonth,
-    day: normalizedDay,
-  };
-}
-
-/**
- * Parses a typed needle against the field's `displayFormat` and returns a
- * `TypedDatePredicate` suitable for evaluation via `applyTypedDatePredicate`.
- *
- * Returns `null` when the typed input contains no recognizable digits AND
- * is not the empty string (i.e. garbage like `'abc'`). The caller treats
- * a `null` return as "no rows match" (consistent with the existing
- * `equalsOp` behavior on impossible ISO inputs).
- *
- * Returns a predicate with no components set (`{}`) when the typed input
- * is empty or contains only separators. The caller treats this as
- * "match all" (matches the existing `startsWithOp` empty-needle invariant).
- *
- * **ISO-shape bypass:** when the typed input matches `/^\d{4}(-\d{2}(-\d{2})?)?$/`,
- * the parser returns `{ isoShapeBypass: true, iso: typed }` — the caller
- * uses the direct ISO `startsWith` (or equality) path, preserving
- * direct ISO matching.
- */
-export function parseTypedDateNeedle(
-  needle: string,
-  displayFormat: string
-): TypedDatePredicate | null {
-  if (needle.length === 0) {
-    // Empty needle — caller treats as "match all" (existing `startsWithOp`
-    // empty-needle invariant).
-    return {};
-  }
-
-  // ISO-shape bypass: short-circuit to preserve direct ISO matching. Works under
-  // any locale.
-  const trimmed = needle.trim();
-  if (ISO_SHAPE_RE.test(trimmed)) {
-    return { isoShapeBypass: true, iso: trimmed };
-  }
-
-  // Locale-aware parsing.
-  const tokens = tokenizeFormat(displayFormat);
-  const parsed = walkTyped(needle, tokens);
-  if (parsed == null) return null;
-  return parsed;
+  return buffers;
 }
 
 /**
@@ -355,17 +508,14 @@ export function typedDisplayStringToLocalDate(raw: string, displayFormat: string
   let day: number | undefined;
 
   // Complete dash-ISO bypass: a fully-formed `YYYY-MM-DD` is unambiguous in
-  // every locale. (The ISO-shape sniff used by the needle parser also accepts
-  // bare `YYYY` / `YYYY-MM` prefixes; here we require the full date, so we
-  // match the strict shape directly.)
+  // every locale.
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
   if (iso) {
     year = Number(iso[1]);
     month = Number(iso[2]);
     day = Number(iso[3]);
   } else {
-    // Locale-aware path: reuse the same tokenization + digit-walk machinery as
-    // the needle parser, then require ALL THREE components to be present.
+    // Locale-aware path: ALL THREE components must be present.
     const tokens = tokenizeFormat(displayFormat);
     const parsed = walkTyped(trimmed, tokens);
     if (parsed == null) return null;
@@ -375,9 +525,8 @@ export function typedDisplayStringToLocalDate(raw: string, displayFormat: string
     // missing month/day means the user has not finished a full date, so we
     // defer to the verbatim-raw path. A single-digit
     // month/day (e.g. `'3'`/`'5'` from a `'M'`/`'d'` format) IS a complete
-    // value — `walkTyped` preserves it verbatim at length 1 for live-narrowing,
-    // but here, with the year fully typed and all three slots filled, the date
-    // is fully determined (`Number('3') === 3`). Range is validated below.
+    // value: with the year fully typed and all three slots filled, the date
+    // is fully determined. Range is validated below.
     if (
       parsed.year == null ||
       parsed.year.length !== 4 ||
@@ -391,8 +540,7 @@ export function typedDisplayStringToLocalDate(raw: string, displayFormat: string
     day = Number(parsed.day);
   }
 
-  // Range validation. (`walkTyped` already range-checks 2-digit month/day, but
-  // the dash-ISO bypass and a defensive recheck both need it here.)
+  // Range validation.
   if (
     !Number.isFinite(year) ||
     !Number.isFinite(month) ||
@@ -417,56 +565,4 @@ export function typedDisplayStringToLocalDate(raw: string, displayFormat: string
     return null;
   }
   return d;
-}
-
-/**
- * Applies a parsed predicate against a cell's ISO `YYYY-MM-DD` string.
- * O(constant) per row.
- */
-export function applyTypedDatePredicate(iso: string, predicate: TypedDatePredicate): boolean {
-  // ISO-shape bypass — caller is responsible for handling this branch
-  // separately (it differs between `startsWith` and `equals`). If reached
-  // here, default to prefix-match semantics.
-  if (predicate.isoShapeBypass) {
-    return predicate.iso != null && iso.startsWith(predicate.iso);
-  }
-
-  // Empty predicate (no components set) — "match all". Mirrors the
-  // existing empty-needle invariant.
-  if (predicate.year == null && predicate.month == null && predicate.day == null) {
-    return true;
-  }
-
-  // Year component: prefix-compare against `iso.slice(0, 4)` (or shorter
-  // for partial years). Predicate stores year digits verbatim — e.g. `'19'`
-  // matches all 19xx years; `'1994'` matches 1994 only.
-  if (predicate.year != null) {
-    const yearLen = predicate.year.length;
-    if (iso.slice(0, yearLen) !== predicate.year) return false;
-  }
-  // Month component: compare against `iso.slice(5, 7)`. For 2-digit
-  // predicate, exact match. For 1-digit predicate, accept either prefix
-  // (`'1'` matches `'10'`/`'11'`/`'12'`) OR zero-padded exact (`'1'`
-  // matches `'01'`) so single-digit user input lives-narrows inclusively.
-  if (predicate.month != null) {
-    const cellMM = iso.slice(5, 7);
-    const m = predicate.month;
-    if (m.length === 2) {
-      if (cellMM !== m) return false;
-    } else {
-      // length === 1
-      if (!cellMM.startsWith(m) && cellMM !== `0${m}`) return false;
-    }
-  }
-  // Day component: same PREFIX-OR-PADDED semantic.
-  if (predicate.day != null) {
-    const cellDD = iso.slice(8, 10);
-    const d = predicate.day;
-    if (d.length === 2) {
-      if (cellDD !== d) return false;
-    } else {
-      if (!cellDD.startsWith(d) && cellDD !== `0${d}`) return false;
-    }
-  }
-  return true;
 }

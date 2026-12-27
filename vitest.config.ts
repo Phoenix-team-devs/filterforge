@@ -1,3 +1,4 @@
 import { defineConfig } from 'vitest/config';
 
-export default defineConfig({ test: {} });
+// `forks`: tests set `process.env.TZ`, which has no effect in worker threads.
+export default defineConfig({ test: { pool: 'forks' } });
