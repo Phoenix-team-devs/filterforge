@@ -1,0 +1,11 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "price",
+      "operator": "between",
+      "value": [10, 100]
+    }
+  ]
+}

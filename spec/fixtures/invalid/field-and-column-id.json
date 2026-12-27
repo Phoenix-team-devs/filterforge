@@ -1,0 +1,7 @@
+{
+  "type": "filter",
+  "field": "city",
+  "operator": "equals",
+  "value": "x",
+  "columnId": "city"
+}

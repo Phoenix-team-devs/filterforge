@@ -1,0 +1,17 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "şehir",
+      "operator": "contains",
+      "value": "İzmir"
+    },
+    {
+      "type": "filter",
+      "field": "نام",
+      "operator": "equals",
+      "value": "عارف"
+    }
+  ]
+}

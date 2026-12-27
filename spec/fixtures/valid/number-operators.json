@@ -1,0 +1,29 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "price",
+      "operator": "gt",
+      "value": 1
+    },
+    {
+      "type": "filter",
+      "field": "price",
+      "operator": "gte",
+      "value": -2.5
+    },
+    {
+      "type": "filter",
+      "field": "price",
+      "operator": "lt",
+      "value": 1000000.0
+    },
+    {
+      "type": "filter",
+      "field": "price",
+      "operator": "lte",
+      "value": 0
+    }
+  ]
+}

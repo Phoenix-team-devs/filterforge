@@ -1,0 +1,11 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "columnId": "age",
+      "operator": "starts-with",
+      "value": 5
+    }
+  ]
+}

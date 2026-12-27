@@ -1,0 +1,29 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "name",
+      "operator": "contains",
+      "value": "a"
+    },
+    {
+      "type": "filter",
+      "field": "name",
+      "operator": "not-contains",
+      "value": "b"
+    },
+    {
+      "type": "filter",
+      "field": "name",
+      "operator": "starts-with",
+      "value": "c"
+    },
+    {
+      "type": "filter",
+      "field": "name",
+      "operator": "ends-with",
+      "value": "d"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "type": "filter",
+  "field": "price",
+  "operator": "one-of",
+  "value": [1, 2, 3]
+}

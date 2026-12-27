@@ -1,0 +1,23 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "or",
+      "not": true,
+      "children": [
+        {
+          "type": "filter",
+          "field": "city",
+          "operator": "equals",
+          "value": "Izmir"
+        },
+        {
+          "type": "filter",
+          "field": "city",
+          "operator": "equals",
+          "value": "Rome"
+        }
+      ]
+    }
+  ]
+}

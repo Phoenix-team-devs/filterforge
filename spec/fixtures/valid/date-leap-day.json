@@ -1,0 +1,11 @@
+{
+  "type": "and",
+  "children": [
+    {
+      "type": "filter",
+      "field": "created",
+      "operator": "after",
+      "value": "2028-02-29"
+    }
+  ]
+}

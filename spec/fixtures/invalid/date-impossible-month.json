@@ -1,0 +1,6 @@
+{
+  "type": "filter",
+  "field": "created",
+  "operator": "after",
+  "value": "2026-13-01"
+}
