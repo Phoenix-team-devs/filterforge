@@ -364,7 +364,7 @@ const equalsOp: OperatorDefinition = {
     if (leafValue instanceof Date) return Number.isNaN(leafValue.getTime());
     return emptyForText(leafValue);
   },
-  applies: (cellValue, leafValue, { caseSensitive, columnFormat, defaultLocale }) => {
+  applies: (cellValue, leafValue, { caseSensitive, columnFormat, defaultLocale, isText }) => {
     // Date-axis format-aware branch.
     // When the cell is a `Date` AND the leaf is a typed string AND the
     // field declares a date-like display format, parse the leaf against
@@ -432,18 +432,20 @@ const equalsOp: OperatorDefinition = {
     // anchor so the comparison is commensurate. Without this, the picker
     // commits `'HH:mm'` for time fields but the
     // row cell is a ms-timestamp number; text-compare would silently fail.
-    if (isBareTimeString(lvStr)) {
+    // Skipped on a text field, where `'09:15'` is only text. When either side
+    // is not a time of day (`'90:00'`), the text comparison below decides.
+    if (!isText && isBareTimeString(lvStr)) {
       const a = toTimeOfDayMs(cellValue);
       const b = toTimeOfDayMs(lvStr);
       if (!Number.isNaN(a) && !Number.isNaN(b)) return a === b;
-      return false;
     }
     // If the leaf value looks like an ISO date string, prefer date comparison
     // regardless of the cell-value type — `toComparableDateMs` handles Date
     // instances, ISO strings, and numeric timestamps (a common
     // storage shape for dates: `new Date(...).getTime()`). Falls back to text compare only if leafValue
     // is NOT ISO-shaped.
-    if (/^\d{4}-\d{2}-\d{2}/.test(lvStr)) {
+    // Never on a text field: what is written there is text, whatever it looks like.
+    if (!isText && /^\d{4}-\d{2}-\d{2}/.test(lvStr)) {
       const a = toComparableDateMs(cellValue);
       const b = toComparableDateMs(lvStr);
       if (!Number.isNaN(a) && !Number.isNaN(b)) return a === b;

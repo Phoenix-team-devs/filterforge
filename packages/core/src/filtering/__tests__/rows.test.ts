@@ -74,6 +74,50 @@ describe('filterRows', () => {
     expect(names(leaf('name', 'equals', '2026-01-15'), rows)).toEqual([]);
   });
 
+  it.each(['text', 'select'] as const)('compares NN:NN values as text on a %s field', (type) => {
+    const rows = ['90:00', '45:00', '09:15', '09:15:00', null].map((code) => ({ code }));
+    const codes = (operator: string, value: string) =>
+      filterRows(rows, leaf('code', operator, value), {
+        fields: [{ name: 'code', label: 'Code', type }],
+      }).map((row) => row.code);
+
+    expect(codes('equals', '90:00')).toEqual(['90:00']);
+    expect(codes('not-equals', '45:00')).toEqual(['90:00', '09:15', '09:15:00', null]);
+    expect(codes('equals', '09:15')).toEqual(['09:15']);
+    expect(codes('not-equals', '09:15')).toEqual(['90:00', '45:00', '09:15:00', null]);
+  });
+
+  it.each(['text', 'select'] as const)(
+    'compares date-shaped values as text on a %s field',
+    (type) => {
+      const rows = ['2026-01-15 (draft)', '2026-01-15 (final)', '2026-01-15T00:00:00Z'].map(
+        (code) => ({ code })
+      );
+      const codes = (operator: string, value: string) =>
+        filterRows(rows, leaf('code', operator, value), {
+          fields: [{ name: 'code', label: 'Code', type }],
+        }).map((row) => row.code);
+
+      expect(codes('equals', '2026-01-15 (final)')).toEqual(['2026-01-15 (final)']);
+      expect(codes('not-equals', '2026-01-15 (draft)')).toEqual([
+        '2026-01-15 (final)',
+        '2026-01-15T00:00:00Z',
+      ]);
+      expect(codes('equals', '2026-01-15')).toEqual([]);
+    }
+  );
+
+  it('still compares times of day on date fields', () => {
+    const at = new Date(2026, 0, 15, 9, 15);
+    const rows = ['09:15', '09:15:00', at, at.getTime(), '10:15'].map((joined, i) => ({
+      ...people[0],
+      name: String(i),
+      joined,
+    }));
+    expect(names(leaf('joined', 'equals', '09:15'), rows)).toEqual(['0', '1', '2', '3']);
+    expect(names(leaf('joined', 'not-equals', '09:15'), rows)).toEqual(['4']);
+  });
+
   it('ignores empty groups', () => {
     const empty: FilterExpression = { type: 'or', children: [] };
     expect(names(empty)).toEqual(['Ada', 'Bob', 'Cem']);

@@ -258,6 +258,13 @@ describe('built-in operators — toComparableDateMs (bare time-string branch)', 
     expect(call('equals', '14:30', '14:30')).toBe(true);
   });
 
+  it("'90:00' is not a time of day — equality falls back to text without a field format", () => {
+    expect(call('equals', '90:00', '90:00')).toBe(true);
+    expect(call('not-equals', '45:00', '45:00')).toBe(false);
+    expect(call('equals', '90:00', '09:15')).toBe(false);
+    expect(call('equals', '09:15', '90:00')).toBe(false);
+  });
+
   it("'14:30' vs '14:30:00' — optional seconds normalize to equal (toComparableDateMs)", () => {
     // The optional :ss group treats absent and ':00' as identical at the
     // `toComparableDateMs` level. Verified through `between` whose date-pair

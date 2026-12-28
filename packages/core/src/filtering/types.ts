@@ -163,7 +163,7 @@ export interface OperatorDefinition {
    * `opts` carries the field's display format and the default
    * locale so operators can coerce typed input against that display
    * format (e.g., the date-axis branches of `startsWithOp` / `equalsOp`).
-   * Both fields are optional — existing operators that destructure only
+   * The fields after `caseSensitive`, `isText` included, are optional — existing operators that destructure only
    * `caseSensitive` continue to work unchanged; consumer-defined operators
    * may opt into format-aware behavior by reading the new fields directly.
    */
@@ -184,6 +184,8 @@ export interface OperatorDefinition {
        * means the `Intl` default applies.
        */
       defaultLocale?: string;
+      /** `true` when the field holds text, so a value such as `09:15` is not a time. */
+      isText?: boolean;
     }
   ) => boolean;
 }
