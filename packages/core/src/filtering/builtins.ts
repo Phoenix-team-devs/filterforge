@@ -379,7 +379,7 @@ const equalsOp: OperatorDefinition = {
       if (typeof cellValue === 'string') {
         const s = cellValue.trim().toLowerCase();
         const truthy = s === 'true' || s === '1' || s === 'yes';
-        const falsy = s === 'false' || s === '0' || s === 'no' || s === '';
+        const falsy = s === 'false' || s === '0' || s === 'no';
         if (truthy) return leafValue === true;
         if (falsy) return leafValue === false;
         return false;

@@ -40,7 +40,8 @@ export interface RowFilterOptions {
  * matches the whole minute or second it names. Text operators such as `starts-with` do not exist for
  * dates, so on a `'date'` field they are ignored too.
  *
- * On a `'text'` or `'select'` field, a value such as `09:15` is compared as text, not as a time.
+ * On a `'text'` or `'select'` field, `equals` and `not-equals` compare a value such as `09:15` as text,
+ * not as a time.
  */
 export function createPredicate<Row extends object>(
   tree: FilterExpression,
