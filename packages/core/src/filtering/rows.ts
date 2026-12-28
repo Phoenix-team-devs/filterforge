@@ -34,7 +34,8 @@ export interface RowFilterOptions {
  * matches the calendar day in the local time zone, whether the row holds a `Date`, a timestamp or
  * an ISO string. A range compares days only when both ends are `YYYY-MM-DD`.
  *
- * On a `'text'` or `'select'` field, a value such as `09:15` is compared as text, not as a time.
+ * On a `'text'` or `'select'` field, `equals` and `not-equals` compare a value such as `09:15` as text,
+ * not as a time.
  */
 export function createPredicate<Row extends object>(
   tree: FilterExpression,

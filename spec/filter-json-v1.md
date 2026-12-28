@@ -94,7 +94,9 @@ more rows or fewer.
 - **A date and time** is `YYYY-MM-DDTHH:mm`, with optional seconds, and an optional `Z` or offset such as
   `+03:30`, up to 14 hours. Without an offset it is local time.
 - **A time of day** is `HH:mm` or `HH:mm:ss`, in 24-hour form. On a text or select field, `equals` and `not-equals`
-  compare such a value, and a date-shaped one, as text.
+  compare such a value, and a date-shaped one, as text. In `@filterforge/core`, `filterRows` and `createPredicate`
+  do this for fields declared as `text` or `select`; with `evaluateFilterExpression`, set `isText: true` for the
+  field in `columnContext`.
 - Dates in a display format, such as `31/12/2026`, are not part of the format. `before`, `after` and `between`
   refuse them. `equals` cannot tell them from other text, so there they are accepted and match nothing useful.
 
