@@ -1,7 +1,22 @@
 {
   "name": "@filterforge/core",
   "version": "0.0.0",
-  "description": "FilterForge filter engine, no React needed",
+  "description": "Filter engine, no React needed: nested AND/OR/NOT filter groups as JSON, filtering of plain JavaScript rows, built-in and custom operators, and validation of saved filters.",
+  "keywords": [
+    "filter",
+    "query-builder",
+    "filter-builder",
+    "query",
+    "json",
+    "rules",
+    "predicate",
+    "and-or",
+    "data-grid",
+    "typescript",
+    "filtering",
+    "filter-engine",
+    "headless"
+  ],
   "license": "MIT",
   "type": "module",
   "repository": {
