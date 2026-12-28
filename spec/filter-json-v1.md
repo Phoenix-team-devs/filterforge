@@ -84,19 +84,24 @@ Text is compared without regard to case by the general Unicode rules, not by the
 
 Any other name is a **custom operator**. Its value is a string, a number, `true`, `false`, `null`, or an
 array of two strings, numbers or `null`s. A document with a custom operator is valid even when the reader
-does not know the operator. `@filterforge/core` skips such a condition; a server should refuse the
-document instead, because skipping a condition returns more rows.
+does not know the operator. `filterRows` and `createPredicate` in `@filterforge/core` skip such a condition; a
+server should refuse the document instead, because skipping a condition changes which rows match: it can return
+more rows or fewer.
 
 ### Values
 
 - **Numbers** are JSON numbers: `10`, not `"10"`.
 - **Dates** are ISO-8601 strings. Write a date without a time as `YYYY-MM-DD`. It means that calendar day
-  wherever it is read, so a saved filter does not move to another day in another time zone.
+  wherever it is read, so a saved filter does not move to another day in another time zone. In
+  `@filterforge/core` this needs `filterRows` or `createPredicate` with the field declared as `type: 'date'`;
+  `evaluateFilterExpression` alone does not apply it.
 - **A date and time** is `YYYY-MM-DDTHH:mm`, with optional seconds, and an optional `Z` or offset such as
   `+03:30`, up to 14 hours. Without an offset it is local time.
 - On a text or select field, `before`, `after` and a `between` of dates match nothing: text is not a date.
 - **A time of day** is `HH:mm` or `HH:mm:ss`, in 24-hour form. On a text or select field, `equals` and `not-equals`
-  compare such a value, and a date-shaped one, as text.
+  compare such a value, and a date-shaped one, as text. In `@filterforge/core`, `filterRows` and `createPredicate`
+  do this for fields declared as `text` or `select`; with `evaluateFilterExpression`, set `isText: true` for the
+  field in `columnContext`.
 - A date or time stands for all of what is written: `2026-01-15` is the whole day, `09:15` is 09:15:00 to
   09:15:59, and `09:15:30` is that whole second. So `equals` with `09:15` matches 09:15:30, `after` with `09:15`
   starts at 09:16, and `between` with `17:00` as its later end includes 17:00:30.
