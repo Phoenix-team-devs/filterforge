@@ -184,48 +184,59 @@ describe('filterRows', () => {
   });
 });
 
-describe.each(['America/Los_Angeles', 'Asia/Tokyo'])('date-only values in %s', (zone) => {
-  const original = process.env.TZ;
-  beforeAll(() => {
-    process.env.TZ = zone;
-  });
-  afterAll(() => {
-    if (original === undefined) delete process.env.TZ;
-    else process.env.TZ = original;
-  });
+describe.each(['America/New_York', 'Asia/Tokyo', 'Africa/Cairo'])(
+  'date-only values in %s',
+  (zone) => {
+    const original = process.env.TZ;
+    beforeAll(() => {
+      process.env.TZ = zone;
+    });
+    afterAll(() => {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    });
 
-  // 00:30 and 23:30 local time fall on another UTC day in one of the two zones.
-  it.each([
-    ['Date', (d: Date) => d],
-    ['timestamp', (d: Date) => d.getTime()],
-    ['ISO string', (d: Date) => d.toISOString()],
-    ['date and time with a space', (d: Date) => d.toISOString().replace('T', ' ')],
-  ])('compares the local calendar day of a %s', (_name, store) => {
-    const rows = [
-      new Date(2026, 0, 14, 23, 30),
-      new Date(2026, 0, 15, 0, 30),
-      new Date(2026, 0, 15, 23, 30),
-      new Date(2026, 0, 16, 0, 30),
-    ].map((d, i) => ({ ...people[0], name: String(i), joined: store(d) }));
+    // Text fields are left as they were.
+    it('reads date-shaped text as text on a text field', () => {
+      const rows = ['2026-01-15T00:00:00Z', '2026-01-15'].map((name) => ({ ...people[0], name }));
+      expect(names(leaf('name', 'equals', '2026-01-15'), rows)).toEqual(['2026-01-15']);
+      const time = [{ ...people[0], name: '00:00' }];
+      expect(names(leaf('name', 'equals', '1970-01-01'), time)).toEqual([]);
+    });
 
-    expect(names(leaf('joined', 'equals', '2026-01-15'), rows)).toEqual(['1', '2']);
-    expect(names(leaf('joined', 'equals', ' 2026-01-15 '), rows)).toEqual(['1', '2']);
-    expect(names(leaf('joined', 'not-equals', '2026-01-15'), rows)).toEqual(['0', '3']);
-    expect(names(leaf('joined', 'before', '2026-01-15'), rows)).toEqual(['0']);
-    expect(names(leaf('joined', 'after', '2026-01-15'), rows)).toEqual(['3']);
-    expect(names(leaf('joined', 'between', ['2026-01-15', '2026-01-16']), rows)).toEqual([
-      '1',
-      '2',
-      '3',
-    ]);
-  });
+    // 00:30 and 23:30 local time fall on another UTC day in New York or Tokyo.
+    it.each([
+      ['Date', (d: Date) => d],
+      ['timestamp', (d: Date) => d.getTime()],
+      ['ISO string', (d: Date) => d.toISOString()],
+      ['date and time with a space', (d: Date) => d.toISOString().replace('T', ' ')],
+    ])('compares the local calendar day of a %s', (_name, store) => {
+      const rows = [
+        new Date(2026, 0, 14, 23, 30),
+        new Date(2026, 0, 15, 0, 30),
+        new Date(2026, 0, 15, 23, 30),
+        new Date(2026, 0, 16, 0, 30),
+      ].map((d, i) => ({ ...people[0], name: String(i), joined: store(d) }));
 
-  it('still compares exact moments when the filter value has a time', () => {
-    const rows = [{ ...people[0], joined: new Date('2026-01-15T10:00:00Z') }];
-    expect(names(leaf('joined', 'after', '2026-01-15T09:59:00Z'), rows)).toHaveLength(1);
-    expect(names(leaf('joined', 'after', '2026-01-15T10:00:00Z'), rows)).toHaveLength(0);
-  });
-});
+      expect(names(leaf('joined', 'equals', '2026-01-15'), rows)).toEqual(['1', '2']);
+      expect(names(leaf('joined', 'equals', ' 2026-01-15 '), rows)).toEqual(['1', '2']);
+      expect(names(leaf('joined', 'not-equals', '2026-01-15'), rows)).toEqual(['0', '3']);
+      expect(names(leaf('joined', 'before', '2026-01-15'), rows)).toEqual(['0']);
+      expect(names(leaf('joined', 'after', '2026-01-15'), rows)).toEqual(['3']);
+      expect(names(leaf('joined', 'between', ['2026-01-15', '2026-01-16']), rows)).toEqual([
+        '1',
+        '2',
+        '3',
+      ]);
+    });
+
+    it('still compares exact moments when the filter value has a time', () => {
+      const rows = [{ ...people[0], joined: new Date('2026-01-15T10:00:00Z') }];
+      expect(names(leaf('joined', 'after', '2026-01-15T09:59:00Z'), rows)).toHaveLength(1);
+      expect(names(leaf('joined', 'after', '2026-01-15T10:00:00Z'), rows)).toHaveLength(0);
+    });
+  }
+);
 
 it('createPredicate tests one row and leaves empty dates out', () => {
   const test = createPredicate<Person>(leaf('joined', 'before', '2030-01-01'), { fields });

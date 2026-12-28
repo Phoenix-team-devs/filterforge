@@ -39,7 +39,7 @@ function toComparableNumber(v: unknown): number {
 /**
  * Strict bare-time-string detector. Two-digit `HH:mm`, optionally
  * `HH:mm:ss`. Does NOT match values containing `-` or `T` (which would
- * indicate an ISO date or datetime — those fall through to `Date.parse`).
+ * indicate an ISO date or datetime).
  */
 const TIME_STRING_RE = /^(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
@@ -72,7 +72,7 @@ function toTimeOfDayMs(v: unknown): number {
       return Date.UTC(1970, 0, 1, hh, mm, ss);
     }
     // ISO date/datetime string → parse, then extract local-time HH:mm:ss.
-    const parsed = new Date(parseDateText(trimmed));
+    const parsed = new Date(toComparableDateMs(trimmed));
     if (Number.isNaN(parsed.getTime())) return Number.NaN;
     return Date.UTC(1970, 0, 1, parsed.getHours(), parsed.getMinutes(), parsed.getSeconds());
   }
@@ -90,10 +90,10 @@ function toTimeOfDayMs(v: unknown): number {
 }
 
 /**
- * A cell or filter value as a moment. With `localDays`, a `YYYY-MM-DD` text is midnight in the
- * local time zone instead of midnight UTC.
+ * A cell or filter value as a moment. A date without a time (`YYYY-MM-DD`, `YYYY-MM`, `YYYY`) starts
+ * at midnight in the local time zone.
  */
-function toComparableDateMs(v: unknown, localDays = false): number {
+function toComparableDateMs(v: unknown): number {
   if (v == null) return Number.NaN;
   if (v instanceof Date) return v.getTime();
   if (typeof v === 'number') return v;
@@ -114,13 +114,17 @@ function toComparableDateMs(v: unknown, localDays = false): number {
       // resulting ms values differ only by time-of-day.
       return Date.UTC(1970, 0, 1, hh, mm, ss);
     }
-    if (localDays && ISO_DAY_RE.test(trimmed)) return parseDateText(`${trimmed}T00:00`);
+    // The slice adds the missing month and day: `2026` and `2026-03` start on their first day.
+    if (DATE_ONLY_RE.test(trimmed)) {
+      return parseDateText(`${`${trimmed}-01-01`.slice(0, 10)}T00:00`);
+    }
     return parseDateText(trimmed);
   }
   return Number.NaN;
 }
 
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_ONLY_RE = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/;
 /** An ISO date and time; the groups tell how precise it is. */
 const ISO_DATE_TIME_RE =
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i;
@@ -131,8 +135,6 @@ interface DateRange {
   time: boolean;
   start: number;
   end: number;
-  /** See `toComparableDateMs`. */
-  localDays: boolean;
 }
 
 type DateOptions = Pick<
@@ -159,9 +161,8 @@ function typedFormatOf({ columnFormat, defaultLocale }: DateOptions) {
  */
 function readDateRange(value: unknown, options: DateOptions): DateRange | null {
   const typedFormat = typedFormatOf(options);
-  const localDays = typedFormat !== null;
   const range = (start: number, length: number, time = false): DateRange | null =>
-    Number.isNaN(start) ? null : { time, start, end: start + length - 1, localDays };
+    Number.isNaN(start) ? null : { time, start, end: start + length - 1 };
 
   if (typeof value !== 'string') return range(toComparableDateMs(value), 1);
   const text = typedFormat ? isoWithLatinDigits(value.trim(), typedFormat) : value.trim();
@@ -169,7 +170,7 @@ function readDateRange(value: unknown, options: DateOptions): DateRange | null {
   const bareTime = TIME_STRING_RE.exec(text);
   if (bareTime) return range(toTimeOfDayMs(text), bareTime[3] ? 1000 : 60_000, true);
 
-  if (ISO_DAY_RE.test(text)) return dayRange(toComparableDateMs(text, localDays), localDays);
+  if (ISO_DAY_RE.test(text)) return dayRange(toComparableDateMs(text));
   const dateTime = ISO_DATE_TIME_RE.exec(text);
   if (dateTime) {
     return range(parseDateText(text), dateTime[2] ? 1 : dateTime[1] ? 1000 : 60_000);
@@ -186,27 +187,21 @@ function readDateRange(value: unknown, options: DateOptions): DateRange | null {
   }
   const start = new Date(2000, 0, 1, time?.hour ?? 0, time?.minute ?? 0, time?.second ?? 0);
   start.setFullYear(day.year, day.month - 1, day.day);
-  return time ? range(start.getTime(), length) : dayRange(start.getTime(), localDays);
+  return time ? range(start.getTime(), length) : dayRange(start.getTime());
 }
 
 /** The whole day that starts at `start`. A local day can be 23 or 25 hours long. */
-function dayRange(start: number, localDays: boolean): DateRange | null {
+function dayRange(start: number): DateRange | null {
   if (Number.isNaN(start)) return null;
   const next = new Date(start);
-  if (localDays) {
-    next.setDate(next.getDate() + 1);
-    next.setHours(0, 0, 0, 0); // Where the clocks change at midnight, `start` is 01:00.
-  } else {
-    next.setUTCDate(next.getUTCDate() + 1);
-  }
-  return { time: false, start, end: next.getTime() - 1, localDays };
+  next.setDate(next.getDate() + 1);
+  next.setHours(0, 0, 0, 0); // Where the clocks change at midnight, `start` is 01:00.
+  return { time: false, start, end: next.getTime() - 1 };
 }
 
 /** `-1` when the cell is before the range, `1` when after, `0` inside, `NaN` when it is no date. */
 function compareToRange(cellValue: unknown, range: DateRange): number {
-  const cell = range.time
-    ? toTimeOfDayMs(cellValue)
-    : toComparableDateMs(cellValue, range.localDays);
+  const cell = range.time ? toTimeOfDayMs(cellValue) : toComparableDateMs(cellValue);
   if (Number.isNaN(cell)) return Number.NaN;
   if (cell < range.start) return -1;
   return cell > range.end ? 1 : 0;
@@ -218,8 +213,8 @@ function compareToRange(cellValue: unknown, range: DateRange): number {
  */
 function readBound(value: unknown, options: DateOptions): DateRange | null {
   if (typeof value === 'string' && /^\d{4}(?:-\d{2})?$/.test(value.trim())) {
-    const start = Date.parse(value.trim());
-    return Number.isNaN(start) ? null : { time: false, start, end: start, localDays: false };
+    const start = toComparableDateMs(value);
+    return Number.isNaN(start) ? null : { time: false, start, end: start };
   }
   return readDateRange(value, options);
 }

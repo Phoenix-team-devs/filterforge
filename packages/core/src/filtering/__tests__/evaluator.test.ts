@@ -175,7 +175,7 @@ describe('evaluator — date operators (ISO + Date inputs)', () => {
   it('date equals: ISO string + Date support', () => {
     const treeIso = dateLeaf('equals', '2026-01-01');
     expect(evalWith(treeIso, { when: '2026-01-01' })).toBe(true);
-    expect(evalWith(treeIso, { when: new Date('2026-01-01T00:00:00Z') })).toBe(true);
+    expect(evalWith(treeIso, { when: new Date(2026, 0, 1, 23, 59) })).toBe(true);
     expect(evalWith(treeIso, { when: '2026-01-02' })).toBe(false);
   });
 

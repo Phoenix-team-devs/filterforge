@@ -518,23 +518,57 @@ describe('equalsOp — date-axis ISO-shape bypass', () => {
   });
 });
 
-describe('equalsOp — date-axis fallback (no column format → existing ISO-sniff path preserved)', () => {
-  // UTC-anchored fixture is deliberate here: the no-format fallback routes
-  // through `toComparableDateMs` (EPOCH equality).
-  // The ISO needle `'1994-09-19'` parses to the UTC-midnight epoch, so the
-  // cell must be the same UTC-midnight instant for the equality to hold in
-  // any host zone. (The local-day projection only applies on the
-  // format-aware branch above, which this suite intentionally does not take.)
-  const cellSept19_1994 = new Date(Date.UTC(1994, 8, 19));
+describe.each(['America/New_York', 'Asia/Tokyo', 'Africa/Cairo'])(
+  'without a field format, YYYY-MM-DD is the local day in %s',
+  (zone) => {
+    const original = process.env.TZ;
+    beforeAll(() => {
+      process.env.TZ = zone;
+    });
+    afterAll(() => {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    });
 
-  it('no columnFormat opt → ISO leaf still routes through existing toComparableDateMs', () => {
-    // When no format is provided, the operator falls
-    // through to the existing dispatch. ISO-shape leaf is still handled
-    // by the pre-existing path.
-    expect(callWithFormat('equals', cellSept19_1994, '1994-09-19')).toBe(true);
-    expect(callWithFormat('equals', cellSept19_1994, '1994-09-20')).toBe(false);
-  });
-});
+    // The day before, the first and the last minute of the day, the day after.
+    const local = () => [
+      new Date(2026, 0, 14, 23, 59),
+      new Date(2026, 0, 15),
+      new Date(2026, 0, 15, 23, 59),
+      new Date(2026, 0, 16),
+    ];
+
+    it.each([
+      ['Date', (d: Date) => d],
+      ['timestamp', (d: Date) => d.getTime()],
+      ['ISO string', (d: Date) => d.toISOString()],
+    ])('every date operator, on a %s', (_name, store) => {
+      const matching = (operator: string, value: unknown) =>
+        local().map((d) => call(operator, store(d), value));
+      expect(matching('equals', '2026-01-15')).toEqual([false, true, true, false]);
+      expect(matching('not-equals', '2026-01-15')).toEqual([true, false, false, true]);
+      expect(matching('before', '2026-01-15')).toEqual([true, false, false, false]);
+      expect(matching('after', '2026-01-15')).toEqual([false, false, false, true]);
+      expect(matching('between', ['2026-01-15', '2026-01-15'])).toEqual([false, true, true, false]);
+    });
+
+    it('a date-only cell is its local day, also next to a Date or a time of day', () => {
+      expect(call('equals', '2026-01-15', new Date(2026, 0, 15))).toBe(true);
+      expect(call('before', '2026-01-15', '2026-01-15T00:01')).toBe(true);
+      expect(call('between', '2026-01-15', ['00:00', '00:01'])).toBe(true);
+    });
+
+    it('a year or a month starts at local midnight', () => {
+      for (const value of ['2026', '2026-01']) {
+        expect(call('before', new Date(2025, 11, 31, 23, 59), value)).toBe(true);
+        expect(call('before', new Date(2026, 0, 1), value)).toBe(false);
+        expect(call('after', new Date(2026, 0, 1, 0, 1), value)).toBe(true);
+        expect(call('after', new Date(2026, 0, 1), value)).toBe(false);
+        expect(call('equals', value, '2026-01-01')).toBe(true);
+      }
+    });
+  }
+);
 
 /* ------------------------------------------------------------------ */
 /* Local-calendar-day date-axis coercion       */
