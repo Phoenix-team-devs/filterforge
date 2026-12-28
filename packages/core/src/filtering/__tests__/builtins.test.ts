@@ -147,6 +147,14 @@ describe('built-in operators — shared equality (text/number/date/boolean)', ()
     expect(call('equals', Number.NaN, 42)).toBe(false);
   });
 
+  it('equals (boolean): an empty or blank string is no value', () => {
+    for (const cell of ['', '  ']) {
+      expect(call('equals', cell, false)).toBe(false);
+      expect(call('equals', cell, true)).toBe(false);
+      expect(call('not-equals', cell, false)).toBe(true);
+    }
+  });
+
   it('equals (boolean): truthy/falsy coercion of strings', () => {
     expect(call('equals', true, true)).toBe(true);
     expect(call('equals', false, false)).toBe(true);
