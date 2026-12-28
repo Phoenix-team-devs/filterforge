@@ -2,6 +2,7 @@
  * Checks JSON against the FilterForge filter format, version 1. The format is described in
  * `spec/filter-json-v1.md`; the tests hold this file and the JSON Schema to the same answers.
  */
+import type { FieldDef } from '../filtering/rows';
 import type { FilterExpression, FilterLeafValue } from '../filtering/types';
 
 export const FILTER_SPEC_VERSION = 1;
@@ -29,6 +30,9 @@ export const DATE_TIME_PATTERN =
   /^(?!0000)(?:[0-9]{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|02-(?:0[1-9]|1[0-9]|2[0-8]))|(?:[0-9]{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]+)?)?(?:Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?$(?!\n)/;
 /** A time of day. */
 export const TIME_PATTERN = /^(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?$(?!\n)/;
+/** Text written as a date, or a date and time, whether or not it exists. */
+export const DATE_SHAPE_PATTERN =
+  /^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?)?$(?!\n)/;
 
 type JsonObject = Record<string, unknown>;
 type Check = (value: unknown) => boolean;
@@ -51,6 +55,9 @@ const anyOf =
     checks.some((check) => check(v));
 
 const isText: Check = (v) => typeof v === 'string' && v !== '';
+/** Only for a field known to hold dates: elsewhere `2026-02-30` is ordinary text. */
+const isTextOrRealDate: Check = (v) =>
+  isText(v) && (!DATE_SHAPE_PATTERN.test(v as string) || isDay(v) || isDateTime(v));
 
 const TEXT = { check: isText, expected: 'a string that is not empty' };
 // GridForge saves `starts-with` on a number column with a number.
@@ -99,15 +106,25 @@ const VALUE_RULES = new Map([
   ['is-not-empty', IGNORED],
 ]);
 
+export interface ValidateFilterOptions {
+  /** The fields of the rows, as given to `filterRows`. */
+  readonly fields?: readonly Pick<FieldDef, 'name' | 'type'>[];
+}
+
 /**
- * Checks a parsed JSON filter and returns the filter tree, ready to evaluate.
+ * Checks a parsed JSON filter and returns the filter tree, ready to evaluate. With `fields`, a date
+ * that does not exist is also refused in `equals` and `not-equals` on a date field.
  *
  * Accepts a bare tree or the envelope `{ version: 1, filter }`. In the returned tree the old
  * `columnId` is renamed to `field`, and a number given to `starts-with` becomes a string. Operators
  * that are not built in are accepted, whether or not they are registered here. Never throws for
  * parsed JSON; `errors` lists every problem found.
  */
-export function validateFilter(json: unknown): FilterValidationResult {
+export function validateFilter(
+  json: unknown,
+  { fields = [] }: ValidateFilterOptions = {}
+): FilterValidationResult {
+  const dateFields = new Set<unknown>(fields.filter((f) => f.type === 'date').map((f) => f.name));
   const errors: FilterValidationError[] = [];
   const fail = (path: string, message: string): null => {
     errors.push({ path, message });
@@ -173,6 +190,13 @@ export function validateFilter(json: unknown): FilterValidationResult {
         fail(`${path}/value`, '"value" is missing.');
       } else if (!rule.check(value)) {
         fail(`${path}/value`, `"${operator}" needs ${rule.expected}.`);
+      } else if (
+        rule === EQUALITY &&
+        dateFields.has(field) &&
+        isString(value) &&
+        !isTextOrRealDate(value)
+      ) {
+        fail(`${path}/value`, `"${operator}" needs a date that exists.`);
       }
     }
 

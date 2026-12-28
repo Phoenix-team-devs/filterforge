@@ -3,8 +3,8 @@
  * built-in's `applies` predicate + `isValueEmpty` + `ignoresValue` field
  * directly through the public registry (no UI).
  */
-import { describe, it, expect } from 'vitest';
-import { getOperatorDefinition } from '../operatorRegistry';
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
+import { getOperatorDefinition, listOperators } from '../operatorRegistry';
 // Side-effect import — registers the v1 built-ins.
 import '../builtins';
 
@@ -76,35 +76,6 @@ describe('built-in operators — text axis (case-sensitive aware)', () => {
     expect(call('starts-with', 0, '')).toBe(true);
     expect(call('starts-with', 1, '0')).toBe(false);
     expect(call('starts-with', 10, '0')).toBe(false);
-  });
-
-  it('starts-with (date axis): YYYY-MM-DD prefix-match (local calendar day)', () => {
-    // The haystack is the
-    // cell's LOCAL calendar day (`dateToLocalIsoDay`), NOT
-    // `toISOString().slice(0, 10)` (which is UTC and drifts ±1 day across the
-    // zone boundary). Fixtures use the LOCAL-midnight constructor
-    // `new Date(2026, 0, 15)` so the asserted day is identical in every host
-    // timezone — these assertions are zone-stable by construction.
-    const jan15 = new Date(2026, 0, 15);
-    expect(call('starts-with', jan15, '2026')).toBe(true);
-    expect(call('starts-with', jan15, '2026-01')).toBe(true);
-    expect(call('starts-with', jan15, '2026-01-15')).toBe(true);
-    expect(call('starts-with', jan15, '2027')).toBe(false);
-    expect(call('starts-with', jan15, '2025')).toBe(false);
-  });
-
-  it('starts-with (date axis): non-matching prefix at month / day granularity rejects', () => {
-    // Typing `2026-02` does NOT match a 2026-01 cell;
-    // typing `2026-01-16` does NOT match a 2026-01-15 cell.
-    const jan15 = new Date(2026, 0, 15);
-    expect(call('starts-with', jan15, '2026-02')).toBe(false);
-    expect(call('starts-with', jan15, '2026-01-16')).toBe(false);
-    // Sanity — `2026-01-1` is a prefix of `2026-01-15`.
-    expect(call('starts-with', jan15, '2026-01-1')).toBe(true);
-  });
-
-  it('starts-with (date axis): invalid Date rejects', () => {
-    expect(call('starts-with', new Date('not-a-date'), '2026')).toBe(false);
   });
 
   it('starts-with: empty needle still matches (across axes)', () => {
@@ -476,7 +447,7 @@ function callWithFormat(
   leafValue: unknown,
   opts: {
     caseSensitive?: boolean;
-    columnFormat?: { type?: string; dateStyle?: string; locale?: string };
+    columnFormat?: { type?: string; dateStyle?: string; locale?: string; display?: () => string };
     defaultLocale?: string;
   } = {}
 ): boolean {
@@ -488,164 +459,6 @@ function callWithFormat(
     defaultLocale: opts.defaultLocale,
   });
 }
-
-describe('startsWithOp — date-axis format-aware coercion (US locale, MM/dd/yyyy)', () => {
-  const cellSept = new Date(1994, 8, 19); // 1994-09-19
-  const cellOct = new Date(1994, 9, 19); // 1994-10-19
-  const cellAug = new Date(1994, 7, 19); // 1994-08-19
-  const usOpts = {
-    columnFormat: { type: 'date', dateStyle: 'short' },
-    defaultLocale: 'en-US',
-  };
-
-  it('typing "09" against US-locale grid matches September cells', () => {
-    // `09` under US locale narrows to September rows.
-    expect(callWithFormat('starts-with', cellSept, '09', usOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cellOct, '09', usOpts)).toBe(false);
-    expect(callWithFormat('starts-with', cellAug, '09', usOpts)).toBe(false);
-  });
-
-  it('typing "9" (no zero-pad) against US-locale grid also matches September', () => {
-    // Zero-padding normalization.
-    expect(callWithFormat('starts-with', cellSept, '9', usOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cellOct, '9', usOpts)).toBe(false);
-  });
-
-  it('typing "09/19" against US-locale grid narrows to month=09, day=19', () => {
-    // `09/19` narrows to 9/19 rows.
-    const cell0919_1994 = new Date(1994, 8, 19);
-    const cell0919_2026 = new Date(2026, 8, 19);
-    const cell0920 = new Date(1994, 8, 20);
-    expect(callWithFormat('starts-with', cell0919_1994, '09/19', usOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cell0919_2026, '09/19', usOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cell0920, '09/19', usOpts)).toBe(false);
-  });
-
-  it('typing "09/19/1994" against US-locale grid narrows to exact day', () => {
-    // Full typed date narrows to exact day.
-    const cellExact = new Date(1994, 8, 19);
-    const cellOther = new Date(1995, 8, 19);
-    expect(callWithFormat('starts-with', cellExact, '09/19/1994', usOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cellOther, '09/19/1994', usOpts)).toBe(false);
-  });
-});
-
-describe('startsWithOp — date-axis format-aware coercion (DE locale, dd.MM.yyyy)', () => {
-  const cell19 = new Date(1994, 8, 19); // 19 Sept 1994
-  const cell20 = new Date(1994, 8, 20); // 20 Sept 1994
-  const cell19Oct = new Date(1994, 9, 19); // 19 Oct 1994
-  const deOpts = {
-    columnFormat: { type: 'date', dateStyle: 'short' },
-    defaultLocale: 'de-DE',
-  };
-
-  it('typing "19" against DE-locale grid matches 19th-of-any-month cells', () => {
-    // `19` under DE locale narrows to 19th-of-any-month.
-    expect(callWithFormat('starts-with', cell19, '19', deOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cell19Oct, '19', deOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cell20, '19', deOpts)).toBe(false);
-  });
-
-  it('typing "19.09" against DE-locale grid narrows to day=19, month=09', () => {
-    // `19.09` narrows to 19 September across years.
-    const cell1994 = new Date(1994, 8, 19);
-    const cell2026 = new Date(2026, 8, 19);
-    expect(callWithFormat('starts-with', cell1994, '19.09', deOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cell2026, '19.09', deOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cell19Oct, '19.09', deOpts)).toBe(false);
-  });
-
-  it('typing "19.09.1994" against DE-locale grid narrows to exact day', () => {
-    const cell1994 = new Date(1994, 8, 19);
-    const cell2026 = new Date(2026, 8, 19);
-    expect(callWithFormat('starts-with', cell1994, '19.09.1994', deOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cell2026, '19.09.1994', deOpts)).toBe(false);
-  });
-});
-
-describe('startsWithOp — date-axis ISO-shape bypass (ISO contract preserved)', () => {
-  const cellSept = new Date(1994, 8, 19);
-  const usOpts = {
-    columnFormat: { type: 'date', dateStyle: 'short' },
-    defaultLocale: 'en-US',
-  };
-  const deOpts = {
-    columnFormat: { type: 'date', dateStyle: 'short' },
-    defaultLocale: 'de-DE',
-  };
-
-  it('typing "1994" against US-locale grid matches via ISO bypass', () => {
-    // ISO-shape typing works under any locale.
-    expect(callWithFormat('starts-with', cellSept, '1994', usOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cellSept, '1995', usOpts)).toBe(false);
-  });
-
-  it('typing "1994-09-19" against DE-locale grid matches via ISO bypass', () => {
-    expect(callWithFormat('starts-with', cellSept, '1994-09-19', deOpts)).toBe(true);
-    expect(callWithFormat('starts-with', cellSept, '1994-09-20', deOpts)).toBe(false);
-  });
-});
-
-describe('startsWithOp — date-axis fallback (no column format → ISO contract)', () => {
-  const cellSept = new Date(1994, 8, 19);
-
-  it('no columnFormat opt → direct ISO startsWith (ISO contract preserved)', () => {
-    // Fallback path when no format is provided.
-    // Existing callers that don't supply columnFormat get the previous
-    // behavior: direct ISO `startsWith`.
-    expect(callWithFormat('starts-with', cellSept, '1994')).toBe(true);
-    expect(callWithFormat('starts-with', cellSept, '1994-09')).toBe(true);
-    expect(callWithFormat('starts-with', cellSept, '1994-09-19')).toBe(true);
-    expect(callWithFormat('starts-with', cellSept, '1995')).toBe(false);
-  });
-
-  it('no columnFormat opt → non-ISO-shape typing falls through to direct ISO compare (still no match)', () => {
-    // No format means no parser; the needle is compared directly to the
-    // cell ISO. `09` does NOT start the ISO `1994-09-19`. This is the
-    // earlier behavior — exposes the trigger when no format
-    // context is plumbed.
-    expect(callWithFormat('starts-with', cellSept, '09')).toBe(false);
-  });
-});
-
-describe('startsWithOp — date-axis edge cases (empty + garbage)', () => {
-  const cellSept = new Date(1994, 8, 19);
-  const usOpts = {
-    columnFormat: { type: 'date', dateStyle: 'short' },
-    defaultLocale: 'en-US',
-  };
-
-  it('empty needle matches all rows (preserves filter-not-yet-typed affordance)', () => {
-    // The existing startsWithOp empty-needle invariant.
-    expect(callWithFormat('starts-with', cellSept, '', usOpts)).toBe(true);
-  });
-
-  it('garbage needle "abc" matches no rows', () => {
-    // Garbage input narrows to zero rows.
-    expect(callWithFormat('starts-with', cellSept, 'abc', usOpts)).toBe(false);
-  });
-
-  it('invalid component "99" under US locale matches no rows', () => {
-    // Invalid component value narrows to zero rows.
-    expect(callWithFormat('starts-with', cellSept, '99', usOpts)).toBe(false);
-  });
-});
-
-describe('startsWithOp — date-axis non-date columnFormat ignored (text-style fallback)', () => {
-  const cellSept = new Date(1994, 8, 19);
-
-  it('columnFormat.type "number" → operator uses direct-ISO fallback (not parser)', () => {
-    // `resolveDateAxisDisplayFormat` returns null for
-    // non-date types; operator falls through to direct ISO `startsWith`.
-    const numericOpts = {
-      columnFormat: { type: 'number' as const },
-      defaultLocale: 'en-US',
-    };
-    expect(callWithFormat('starts-with', cellSept, '1994', numericOpts)).toBe(true);
-    // `09` is not an ISO prefix → no match (no parser engaged).
-    expect(callWithFormat('starts-with', cellSept, '09', numericOpts)).toBe(false);
-  });
-});
 
 describe('equalsOp — date-axis format-aware coercion (full-format equality)', () => {
   const cellSept19_1994 = new Date(1994, 8, 19);
@@ -726,21 +539,13 @@ describe('equalsOp — date-axis fallback (no column format → existing ISO-sni
 /* ------------------------------------------------------------------ */
 /* Local-calendar-day date-axis coercion       */
 /*                                                                     */
-/* Regression suite for the `dateToLocalIsoDay` fix. Before the fix,   */
-/* `startsWithOp` (date branch) and `equalsOp` (format-aware date      */
-/* branch) coerced the cell `Date` to its UTC calendar day via         */
-/* `toISOString().slice(0, 10)`. When the cell `Date`'s LOCAL day      */
+/* Before the fix, `equalsOp` (format-aware date branch) coerced the   */
+/* cell `Date` to its UTC calendar day. When the cell `Date`'s LOCAL day */
 /* differs from its UTC day (any non-UTC host zone, for picker/edit-   */
 /* committed local-midnight or local-afternoon Dates), the haystack    */
 /* shifted ±1 day and the row was silently dropped from the result.    */
 /*                                                                     */
-/* TZ-INJECTION MECHANISM (normative):                                 */
-/* `process.env.TZ` set at module-eval time inside the test file does  */
-/* NOT take effect — the Vitest worker's V8 isolate locks the zone     */
-/* before the file evaluates (verified empirically: a file-top         */
-/* `process.env.TZ = 'Asia/Tokyo'` still reported the host offset).    */
-/* The host zone is injected via the `TZ` ENVIRONMENT VARIABLE on the  */
-/* vitest process itself:                                              */
+/* The suite also runs in other zones, for example:                    */
 /*   TZ=Asia/Tokyo         npx vitest run <this file>   (UTC+9, -1 drift)
 /*   TZ=America/Los_Angeles npx vitest run <this file>  (UTC-8, +1 drift)
 /* The fix makes the operator match the LOCAL calendar day in EVERY    */
@@ -767,38 +572,9 @@ const dateFmtOpts = {
   defaultLocale: 'en-US',
 };
 
-describe('startsWithOp date axis honors LOCAL calendar day', () => {
-  it('1. UTC+ boundary (Tokyo): local-midnight cell matches its local day, not UTC-1', () => {
-    // Tokyo (UTC+9): new Date(2026,0,15,0,0) serializes to 2026-01-14T15:00Z
-    // — its UTC day is the 14th. The fix projects local components → the
-    // 15th. Under any zone the local day is the 15th by construction.
-    const cell = new Date(2026, 0, 15, 0, 0);
-    expect(call('starts-with', cell, '2026-01-15')).toBe(true);
-    expect(call('starts-with', cell, '2026-01-14')).toBe(false);
-  });
-
-  it('2. UTC- boundary (LA): local-afternoon cell matches its local day, not UTC+1', () => {
-    // LA (UTC-8): new Date(2026,0,15,16,0) serializes to 2026-01-16T00:00Z
-    // — its UTC day is the 16th. The fix projects local components → 15th.
-    const cell = new Date(2026, 0, 15, 16, 0);
-    expect(call('starts-with', cell, '2026-01-15')).toBe(true);
-    expect(call('starts-with', cell, '2026-01-16')).toBe(false);
-  });
-
-  it('3. cross-year near UTC midnight (LA): Dec-31 local cell matches 2025, not 2026', () => {
-    // LA: new Date(2025,11,31,16,0) serializes to 2026-01-01T00:00Z — UTC
-    // rolls into the NEXT YEAR. The fix keeps the local day 2025-12-31.
-    const cell = new Date(2025, 11, 31, 16, 0);
-    expect(call('starts-with', cell, '2025-12-31')).toBe(true);
-    expect(call('starts-with', cell, '2025')).toBe(true);
-    expect(call('starts-with', cell, '2026')).toBe(false);
-  });
-});
-
 describe('equalsOp format-aware date axis honors LOCAL calendar day', () => {
   it('4. UTC+ boundary (Tokyo): local-midnight cell equals its local-day needle', () => {
-    // Format-aware path: ISO needle is parsed against the column format and
-    // the haystack is `dateToLocalIsoDay(cell)`. Tokyo local-midnight cell
+    // Format-aware path: the ISO needle is a local day. Tokyo local-midnight cell
     // must equal 2026-01-15, never the UTC-1 day 2026-01-14.
     const cell = new Date(2026, 0, 15, 0, 0);
     expect(callWithFormat('equals', cell, '2026-01-15', dateFmtOpts)).toBe(true);
@@ -820,13 +596,11 @@ describe('equalsOp format-aware date axis honors LOCAL calendar day', () => {
 });
 
 describe('datetime axis honors LOCAL calendar day (day granularity)', () => {
-  it('7. LA: datetime-format cell matches its local day via starts-with, not UTC+1', () => {
-    // datetime columnFormat also resolves a date displayFormat, so the same
-    // `dateToLocalIsoDay` haystack is used (day-granularity prefix match).
+  it('7. LA: datetime-format cell equals its local day, not UTC+1', () => {
     const cell = new Date(2025, 11, 31, 16, 0);
     const dtFmt = { columnFormat: { type: 'datetime' }, defaultLocale: 'en-US' };
-    expect(callWithFormat('starts-with', cell, '2025-12-31', dtFmt)).toBe(true);
-    expect(callWithFormat('starts-with', cell, '2026-01-01', dtFmt)).toBe(false);
+    expect(callWithFormat('equals', cell, '2025-12-31', dtFmt)).toBe(true);
+    expect(callWithFormat('equals', cell, '2026-01-01', dtFmt)).toBe(false);
   });
 });
 
@@ -856,7 +630,6 @@ describe('UTC-anchored seed data still matches (no regression)', () => {
     // (the Tokyo run, and the native runner if at/east of UTC).
     const seed = new Date('2026-01-15T00:00:00Z');
     if (utcOffsetMinutes(seed) >= 0) {
-      expect(call('starts-with', seed, '2026-01-15')).toBe(true);
       expect(callWithFormat('equals', seed, '2026-01-15', dateFmtOpts)).toBe(true);
     } else {
       // UTC-negative zone (e.g. LA run): the seed's local day is 2026-01-14.
@@ -865,7 +638,259 @@ describe('UTC-anchored seed data still matches (no regression)', () => {
       // local day, matching how the cell renders in that zone).
       const localDay = seed.getDate();
       expect(localDay).toBe(14);
-      expect(call('starts-with', seed, '2026-01-14')).toBe(true);
+      expect(callWithFormat('equals', seed, '2026-01-14', dateFmtOpts)).toBe(true);
     }
+  });
+});
+
+describe('dates and times match at the precision typed', () => {
+  const inField = (locale: string, dateStyle = 'short', type = 'date') => ({
+    columnFormat: { type, dateStyle, locale },
+  });
+  const us = inField('en-US');
+  const day = (year: number, month: number, date: number, h = 0, m = 0, s = 0, ms = 0) =>
+    new Date(year, month - 1, date, h, m, s, ms);
+  /** Which of the cells match. */
+  const matching = (operator: string, value: unknown, cells: unknown[], opts = {}) =>
+    cells.map((cell) => callWithFormat(operator, cell, value, opts));
+
+  it('equals 1/1/2026 is 1 January only', () => {
+    const cells = [day(2026, 1, 1), day(2026, 1, 10), day(2026, 10, 1), day(2026, 12, 1)];
+    expect(matching('equals', '1/1/2026', cells, us)).toEqual([true, false, false, false]);
+    expect(matching('not-equals', '1/1/2026', cells, us)).toEqual([false, true, true, true]);
+  });
+
+  it('a date typed as shown matches, with month names or Persian digits', () => {
+    const cells = [day(2026, 3, 5, 14), day(2026, 3, 6)];
+    expect(matching('equals', 'Mar 5, 2026', cells, inField('en-US', 'medium'))).toEqual([
+      true,
+      false,
+    ]);
+    expect(matching('equals', '۱۴۰۴/۱۲/۱۴', cells, inField('fa-IR'))).toEqual([true, false]);
+    expect(matching('equals', '۱۴ اسفند ۱۴۰۴', cells, inField('fa-IR', 'medium'))).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it('equals 09:15 is the whole minute, 09:15:30 the whole second', () => {
+    const cells = ['09:14:59', '09:15', '09:15:30', '09:15:59', '09:16'];
+    expect(matching('equals', '09:15', cells)).toEqual([false, true, true, true, false]);
+    expect(matching('not-equals', '09:15', cells)).toEqual([true, false, false, false, true]);
+    expect(matching('equals', '09:15:30', cells)).toEqual([false, false, true, false, false]);
+    expect(matching('before', '09:15', cells)).toEqual([true, false, false, false, false]);
+    expect(matching('after', '09:15', cells)).toEqual([false, false, false, false, true]);
+    const stored = day(2026, 1, 15, 9, 15, 30, 500);
+    expect(matching('equals', '09:15', [stored, stored.getTime()])).toEqual([true, true]);
+    expect(matching('equals', '09:15:30', [stored, stored.getTime()])).toEqual([true, true]);
+  });
+
+  it('between 09:00 and 17:00 includes 17:00:30, in either order', () => {
+    const cells = ['08:59:59', '09:00', '17:00:30', '17:01'];
+    for (const range of [
+      ['09:00', '17:00'],
+      ['17:00', '09:00'],
+    ]) {
+      expect(matching('between', range, cells)).toEqual([false, true, true, false]);
+    }
+    expect(matching('between', ['17:00:00', '17:00'], cells)).toEqual([false, false, true, false]);
+  });
+
+  it('midnight is the first minute of the day, and 23:59 the last', () => {
+    const cells = ['00:00', '00:00:30', '23:59:59'];
+    expect(matching('equals', '00:00', cells)).toEqual([true, true, false]);
+    expect(matching('before', '00:00', cells)).toEqual([false, false, false]);
+    expect(matching('after', '23:59', cells)).toEqual([false, false, false]);
+    expect(matching('between', ['00:00', '23:59'], cells)).toEqual([true, true, true]);
+  });
+
+  it('a typed or ISO day is the whole local day, up to the end of a month or year', () => {
+    const cells = [
+      day(2025, 12, 30, 23, 59, 59, 999),
+      day(2025, 12, 31),
+      day(2025, 12, 31, 23, 59, 59, 999),
+      day(2026, 1, 1),
+    ];
+    for (const value of ['12/31/2025', '2025-12-31']) {
+      expect(matching('equals', value, cells, us)).toEqual([false, true, true, false]);
+      expect(matching('not-equals', value, cells, us)).toEqual([true, false, false, true]);
+      expect(matching('before', value, cells, us)).toEqual([true, false, false, false]);
+      expect(matching('after', value, cells, us)).toEqual([false, false, false, true]);
+    }
+    for (const range of [
+      ['12/1/2025', '12/31/2025'],
+      ['12/31/2025', '2025-12-01'],
+    ]) {
+      expect(matching('between', range, cells, us)).toEqual([true, true, true, false]);
+    }
+  });
+
+  it('a day is whole on the days the clocks change', () => {
+    // 23 or 25 hours long in New York; also run with TZ=America/New_York.
+    for (const [month, date] of [
+      [3, 8],
+      [11, 1],
+    ]) {
+      const cells = [
+        day(2026, month, date),
+        day(2026, month, date, 23, 59, 59),
+        day(2026, month, date + 1),
+      ];
+      expect(matching('equals', `${month}/${date}/2026`, cells, us)).toEqual([true, true, false]);
+    }
+  });
+
+  it('reads the day first where the field shows it first', () => {
+    const cells = [day(2026, 3, 5), day(2026, 5, 3)];
+    expect(matching('equals', '3/5/2026', cells, us)).toEqual([true, false]);
+    expect(matching('equals', '3/5/2026', cells, inField('en-GB'))).toEqual([false, true]);
+    expect(matching('before', '20.03.2026', cells, inField('de-DE'))).toEqual([true, false]);
+  });
+
+  it('a date and time matches its minute or second, typed or ISO', () => {
+    const field = inField('en-US', 'short', 'datetime');
+    const cells = [day(2026, 3, 5, 14, 4, 59), day(2026, 3, 5, 14, 5, 30), day(2026, 3, 5, 14, 6)];
+    for (const value of ['3/5/2026, 2:05 PM', '2026-03-05T14:05']) {
+      expect(matching('equals', value, cells, field)).toEqual([false, true, false]);
+      expect(matching('after', value, cells, field)).toEqual([false, false, true]);
+    }
+    expect(matching('equals', '3/5/2026', cells, field)).toEqual([true, true, true]);
+    expect(matching('equals', '2026-03-05T14:05:30', cells, field)).toEqual([false, true, false]);
+    expect(matching('equals', '2026-03-05T14:05:30.001', cells, field)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it('matches a time field that stores dates', () => {
+    const field = { columnFormat: { type: 'time', locale: 'en-US' } };
+    const cells = [day(2026, 3, 5, 14, 5, 30), day(2026, 3, 5, 2, 5)];
+    expect(matching('equals', '14:05', cells, field)).toEqual([true, false]);
+    expect(matching('equals', '2:05 PM', cells, field)).toEqual([true, false]);
+    expect(matching('between', ['2:00 PM', '2:05 PM'], cells, field)).toEqual([true, false]);
+  });
+
+  it('reads timestamps and ISO text like dates in a field with a format', () => {
+    const at = day(2026, 3, 5, 14);
+    const cells = [at, at.getTime(), at.toISOString(), '2026-03-05', '2026-03-06', null, 'n/a'];
+    expect(matching('equals', '3/5/2026', cells, us)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it('a date that does not exist matches nothing', () => {
+    const cells = [day(2026, 3, 2), day(2026, 1, 1), '2026-03-02'];
+    for (const [value, opts] of [
+      ['2026-02-30', {}],
+      ['2026-02-30T00:00', {}],
+      ['2026-02-30', us],
+      ['2/30/2026', us],
+      ['2/30/2026', {}],
+    ] as const) {
+      for (const operator of ['equals', 'before', 'after']) {
+        expect(matching(operator, value, cells, opts), `${operator} ${value}`).toEqual([
+          false,
+          false,
+          false,
+        ]);
+      }
+      expect(matching('between', ['2026-01-01', value], cells, opts)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+      expect(matching('not-equals', value, cells, opts)).toEqual([true, true, true]);
+    }
+    expect(matching('equals', '2026-03-02', ['2026-02-30', '2026-02-30T10:00'])).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it('a field with its own display function reads ISO dates only', () => {
+    const field = { columnFormat: { type: 'date', locale: 'en-US', display: () => 'x' } };
+    expect(matching('after', '3/5/2026', [day(2026, 3, 9)], field)).toEqual([false]);
+    expect(matching('after', '2026-03-05', [day(2026, 3, 9)], field)).toEqual([true]);
+  });
+
+  it('finds a date and time typed exactly as shown, in every language', () => {
+    const at = day(2026, 3, 5, 14, 5, 30);
+    const other = [day(2026, 3, 5, 14, 6), day(2026, 5, 3, 14, 5)];
+    // Canadian and Swedish-style dates start like ISO: `2026-03-05, 2:05 p.m.`
+    for (const locale of ['en-CA', 'fr-CA', 'en-SE', 'sv-SE', 'en-US', 'fa-IR', 'ar-EG', 'vi-VN']) {
+      for (const dateStyle of ['short', 'medium', 'long', 'full'] as const) {
+        const shown = new Intl.DateTimeFormat(locale, { dateStyle, timeStyle: 'short' }).format(at);
+        const field = inField(locale, dateStyle, 'datetime');
+        expect(matching('equals', shown, [at, ...other], field), `${locale} ${shown}`).toEqual([
+          true,
+          false,
+          false,
+        ]);
+      }
+    }
+  });
+
+  it('reads ISO dates and times in local digits', () => {
+    const cells = [day(2026, 3, 5, 14, 5, 30), day(2026, 3, 6)];
+    expect(matching('equals', '٢٠٢٦-٠٣-٠٥', cells, inField('ar-EG'))).toEqual([true, false]);
+    expect(matching('equals', '۱۴:۰۵', cells, inField('fa-IR'))).toEqual([true, false]);
+    // In a field with the Persian calendar the digits decide: these are Persian, `2026-03-05` is ISO.
+    expect(matching('equals', '۱۴۰۴-۱۲-۱۴', cells, inField('fa-IR'))).toEqual([true, false]);
+    expect(matching('equals', '2026-03-05', cells, inField('fa-IR'))).toEqual([true, false]);
+    expect(matching('equals', '۲۰۲۶-۰۳-۰۵', cells, inField('fa-IR'))).toEqual([true, false]);
+  });
+
+  it('between reads dates without separators, and years, as dates', () => {
+    const cells = [day(2026, 1, 15, 9), day(2026, 1, 17)];
+    expect(matching('between', ['01142026', '01152026'], cells, us)).toEqual([true, false]);
+    expect(matching('between', ['2025', '2027'], cells, us)).toEqual([true, true]);
+  });
+
+  describe('where the clocks change at midnight', () => {
+    const original = process.env.TZ;
+    beforeAll(() => {
+      process.env.TZ = 'Africa/Cairo';
+    });
+    afterAll(() => {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    });
+
+    it('a day that starts at 01:00 still ends at midnight', () => {
+      const cells = [day(2026, 4, 24, 1), day(2026, 4, 24, 23, 59), day(2026, 4, 25, 0, 30)];
+      expect(cells[0].getTime()).toBe(day(2026, 4, 24).getTime());
+      for (const value of ['4/24/2026', '2026-04-24']) {
+        expect(matching('equals', value, cells, us)).toEqual([true, true, false]);
+        expect(matching('after', value, cells, us)).toEqual([false, false, true]);
+      }
+    });
+  });
+
+  it('starts-with does not match a date', () => {
+    expect(matching('starts-with', '1225', [day(2026, 12, 25)], us)).toEqual([false]);
+    expect(matching('starts-with', 'Fri', [day(2026, 12, 25)])).toEqual([false]);
+    expect(matching('starts-with', '2026', [day(2026, 12, 25)])).toEqual([false]);
+  });
+
+  it('offers exactly seven operators for dates', () => {
+    const offered = listOperators()
+      .filter((o) => o.appliesToTypes.includes('date') || o.appliesToTypes.includes('universal'))
+      .map((o) => o.key);
+    expect(offered.sort()).toEqual([
+      'after',
+      'before',
+      'between',
+      'equals',
+      'is-empty',
+      'is-not-empty',
+      'not-equals',
+    ]);
   });
 });

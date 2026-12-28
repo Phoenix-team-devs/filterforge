@@ -10,43 +10,8 @@
  * evaluation time.
  */
 import type { FilterLeafValue, OperatorDefinition } from './types';
-import type { FieldFormat } from '../formatting/types';
 import { defineOperator, getOperatorDefinition } from './operatorRegistry';
-import { resolveDisplayDateFormat, type DateAxisKind } from '../formatting/displayDateFormat';
-import { parseTypedDateNeedle, applyTypedDatePredicate } from './typedDateParser';
-
-/**
- * Resolves the field's `displayFormat` token string for the date-axis
- * coercion path. Returns `null` when the field's format is not a date-like
- * axis (e.g., `'number'`, `'currency'`) or when no format is provided —
- * caller falls back to the direct-ISO `startsWith` shape.
- *
- * Operators delegate to `resolveDisplayDateFormat` to read the live
- * per-call locale + format. Mid-session locale changes flow through on the
- * next evaluation (no cache invalidation logic).
- */
-function resolveDateAxisDisplayFormat(
-  columnFormat: FieldFormat | undefined,
-  defaultLocale: string | undefined
-): string | null {
-  if (columnFormat == null) return null;
-  const formatType = columnFormat.type;
-  if (formatType !== 'date' && formatType !== 'datetime' && formatType !== 'time') {
-    return null;
-  }
-  // Consumer-defined `display` callback owns the display contract — fall
-  // back to ISO.
-  if (columnFormat.display != null) return null;
-  return resolveDisplayDateFormat({
-    formatType: formatType as DateAxisKind,
-    locale: columnFormat.locale,
-    defaultLocale,
-    dateStyle: columnFormat.dateStyle,
-    timeStyle: columnFormat.timeStyle,
-    hour12: columnFormat.hour12,
-    hourCycle: columnFormat.hourCycle,
-  });
-}
+import { isoWithLatinDigits, parseDateText, parseTypedDateTime } from './typedDateParser';
 
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
@@ -79,21 +44,6 @@ function toComparableNumber(v: unknown): number {
 const TIME_STRING_RE = /^(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 /**
- * Returns `true` when the value is a bare `'HH:mm'` / `'HH:mm:ss'` string.
- * Used by the equality / comparison dispatchers to detect "we are in
- * time-of-day-axis mode" — when EITHER side of a comparison is a bare time
- * string, BOTH sides must be projected onto the same time-of-day anchor
- * so that a numeric cell value (e.g. a JS millisecond timestamp from
- * `new Date('2024-01-01T09:15:00').getTime()`) compares against a leaf
- * value like `'09:15'` correctly. Without this projection, the cell ms
- * (~1.7e12) trivially exceeds the leaf ms anchored at 1970-01-01 UTC
- * (~3.3e7) and every comparison silently fails.
- */
-function isBareTimeString(v: unknown): boolean {
-  return typeof v === 'string' && TIME_STRING_RE.test(v.trim());
-}
-
-/**
  * Projects an arbitrary cell or leaf value to a "time-of-day ms" value
  * anchored at 1970-01-01 UTC. Used when the comparison axis is time
  * (i.e. one side is a bare `'HH:mm'` string). Accepts:
@@ -122,7 +72,7 @@ function toTimeOfDayMs(v: unknown): number {
       return Date.UTC(1970, 0, 1, hh, mm, ss);
     }
     // ISO date/datetime string → parse, then extract local-time HH:mm:ss.
-    const parsed = new Date(trimmed);
+    const parsed = new Date(parseDateText(trimmed));
     if (Number.isNaN(parsed.getTime())) return Number.NaN;
     return Date.UTC(1970, 0, 1, parsed.getHours(), parsed.getMinutes(), parsed.getSeconds());
   }
@@ -140,22 +90,10 @@ function toTimeOfDayMs(v: unknown): number {
 }
 
 /**
- * Builds a `YYYY-MM-DD` calendar-day string from a `Date`'s LOCAL components.
- *
- * The filter needle is produced
- * from local components, so the cell haystack must be derived the same way —
- * using `toISOString()` (UTC) here would shift the calendar day by ±1 whenever
- * the cell `Date`'s local day differs from its UTC day, silently dropping rows
- * Kept module-private; not part of the public API.
+ * A cell or filter value as a moment. With `localDays`, a `YYYY-MM-DD` text is midnight in the
+ * local time zone instead of midnight UTC.
  */
-function dateToLocalIsoDay(d: Date): string {
-  const y = String(d.getFullYear()).padStart(4, '0');
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function toComparableDateMs(v: unknown): number {
+function toComparableDateMs(v: unknown, localDays = false): number {
   if (v == null) return Number.NaN;
   if (v instanceof Date) return v.getTime();
   if (typeof v === 'number') return v;
@@ -176,10 +114,114 @@ function toComparableDateMs(v: unknown): number {
       // resulting ms values differ only by time-of-day.
       return Date.UTC(1970, 0, 1, hh, mm, ss);
     }
-    const ms = Date.parse(trimmed);
-    return ms;
+    if (localDays && ISO_DAY_RE.test(trimmed)) return parseDateText(`${trimmed}T00:00`);
+    return parseDateText(trimmed);
   }
   return Number.NaN;
+}
+
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** An ISO date and time; the groups tell how precise it is. */
+const ISO_DATE_TIME_RE =
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i;
+
+/** The moments a date or time filter value stands for: `09:15` is 09:15:00.000 to 09:15:59.999. */
+interface DateRange {
+  /** `true` for a time of day, which is compared without the date. */
+  time: boolean;
+  start: number;
+  end: number;
+  /** See `toComparableDateMs`. */
+  localDays: boolean;
+}
+
+type DateOptions = Pick<
+  Parameters<OperatorDefinition['applies']>[2],
+  'columnFormat' | 'defaultLocale'
+>;
+
+/**
+ * The display format typed dates are read in; `null` when the field has none. A `display` function
+ * owns what the user sees, so only ISO text can be read there.
+ */
+function typedFormatOf({ columnFormat, defaultLocale }: DateOptions) {
+  const type = columnFormat?.type;
+  if (!columnFormat || columnFormat.display) return null;
+  if (type !== 'date' && type !== 'datetime' && type !== 'time') return null;
+  return { ...columnFormat, formatType: type, defaultLocale };
+}
+
+/**
+ * Reads a filter value at the precision it was written: a day, a minute, a second, or a moment.
+ *
+ * ISO text is always read. Other text is read in the display format of a date, datetime or time
+ * field. Returns `null` for anything else, and for a date or time that does not exist.
+ */
+function readDateRange(value: unknown, options: DateOptions): DateRange | null {
+  const typedFormat = typedFormatOf(options);
+  const localDays = typedFormat !== null;
+  const range = (start: number, length: number, time = false): DateRange | null =>
+    Number.isNaN(start) ? null : { time, start, end: start + length - 1, localDays };
+
+  if (typeof value !== 'string') return range(toComparableDateMs(value), 1);
+  const text = typedFormat ? isoWithLatinDigits(value.trim(), typedFormat) : value.trim();
+
+  const bareTime = TIME_STRING_RE.exec(text);
+  if (bareTime) return range(toTimeOfDayMs(text), bareTime[3] ? 1000 : 60_000, true);
+
+  if (ISO_DAY_RE.test(text)) return dayRange(toComparableDateMs(text, localDays), localDays);
+  const dateTime = ISO_DATE_TIME_RE.exec(text);
+  if (dateTime) {
+    return range(parseDateText(text), dateTime[2] ? 1 : dateTime[1] ? 1000 : 60_000);
+  }
+
+  const typed = typedFormat && parseTypedDateTime(text, typedFormat);
+  if (!typed) return null;
+  const { day, time } = typed;
+  const length = time?.second === undefined ? 60_000 : 1000;
+  if (!day) {
+    return time
+      ? range(Date.UTC(1970, 0, 1, time.hour, time.minute, time.second ?? 0), length, true)
+      : null;
+  }
+  const start = new Date(2000, 0, 1, time?.hour ?? 0, time?.minute ?? 0, time?.second ?? 0);
+  start.setFullYear(day.year, day.month - 1, day.day);
+  return time ? range(start.getTime(), length) : dayRange(start.getTime(), localDays);
+}
+
+/** The whole day that starts at `start`. A local day can be 23 or 25 hours long. */
+function dayRange(start: number, localDays: boolean): DateRange | null {
+  if (Number.isNaN(start)) return null;
+  const next = new Date(start);
+  if (localDays) {
+    next.setDate(next.getDate() + 1);
+    next.setHours(0, 0, 0, 0); // Where the clocks change at midnight, `start` is 01:00.
+  } else {
+    next.setUTCDate(next.getUTCDate() + 1);
+  }
+  return { time: false, start, end: next.getTime() - 1, localDays };
+}
+
+/** `-1` when the cell is before the range, `1` when after, `0` inside, `NaN` when it is no date. */
+function compareToRange(cellValue: unknown, range: DateRange): number {
+  const cell = range.time
+    ? toTimeOfDayMs(cellValue)
+    : toComparableDateMs(cellValue, range.localDays);
+  if (Number.isNaN(cell)) return Number.NaN;
+  if (cell < range.start) return -1;
+  return cell > range.end ? 1 : 0;
+}
+
+/**
+ * The range for `before`, `after` and `between`. They also take a year or a month without a day
+ * (`2026`, `2026-01`) as its first moment.
+ */
+function readBound(value: unknown, options: DateOptions): DateRange | null {
+  if (typeof value === 'string' && /^\d{4}(?:-\d{2})?$/.test(value.trim())) {
+    const start = Date.parse(value.trim());
+    return Number.isNaN(start) ? null : { time: false, start, end: start, localDays: false };
+  }
+  return readDateRange(value, options);
 }
 
 function emptyForText(v: FilterLeafValue): boolean {
@@ -247,8 +289,7 @@ const notContainsOp: OperatorDefinition = {
 };
 
 /**
- * `startsWith` applies to the text and number axes (the date branch
- * answers direct evaluator calls only).
+ * `startsWith` applies to the text and number axes.
  *
  * Per-axis coercion contract:
  *
@@ -264,56 +305,18 @@ const notContainsOp: OperatorDefinition = {
  *   Negative-number predictability: typing `5` does NOT match `-5` because
  *   `"-5".startsWith("5")` is `false`.
  *
- * - **Date axis (reached only by a direct evaluator call; not offered on date fields).** The raw cell value is a JS `Date` (or value-coercible to
- *   `Date`). Coerce via `dateToLocalIsoDay(cellValue)` — derived from the
- *   `Date`'s LOCAL calendar components, NOT UTC `toISOString()` — to produce a `YYYY-MM-DD`
- *   prefix. The needle is the user-typed string verbatim — no parsing (so
- *   `"2026"`, `"2026-01"`, `"2026-01-15"` all match the appropriate prefixes
- *   monotonically). Calendar-pick path commits a full `Date` → local-day
- *   prefix equals needle → equivalent to `equals`.
- *
- * **Dispatch order** (per-axis seam): `cellValue instanceof Date` →
- * local-day prefix (`dateToLocalIsoDay`); else `typeof cellValue === 'number'`
- * → `String(cellValue)`; else text path via `toComparableString` (preserves
- * `caseSensitive`).
+ * Not offered on date fields: a `Date` matches only an empty needle.
  */
 const startsWithOp: OperatorDefinition = {
   key: 'starts-with',
   label: 'Starts with',
-  // No `'date'`: not offered on date fields. The date branch below still answers a direct
-  // evaluator call.
   appliesToTypes: ['text', 'number'],
   valueInputKind: 'text',
   caseSensitive: true,
   ignoresValue: false,
   isValueEmpty: emptyForText,
-  applies: (cellValue, leafValue, { caseSensitive, columnFormat, defaultLocale }) => {
-    // Date axis: sniff `Date` instance first. ISO `YYYY-MM-DD` prefix
-    // coercion; the needle is the user's typed string.
-    // When a display format is provided the needle is parsed
-    // against the format's locale tokens for partial-date matching (US
-    // `09` → September; DE `19` → day 19). Falls back to direct ISO
-    // `startsWith` when no format is provided.
-    if (cellValue instanceof Date) {
-      if (Number.isNaN(cellValue.getTime())) return false;
-      const haystack = dateToLocalIsoDay(cellValue);
-      const needle = leafValue == null ? '' : String(leafValue);
-      if (needle.length === 0) return true;
-
-      const displayFormat = resolveDateAxisDisplayFormat(columnFormat, defaultLocale);
-      if (displayFormat != null) {
-        const predicate = parseTypedDateNeedle(needle, displayFormat);
-        // Garbage input (no digits, no format match) — zero rows.
-        if (predicate == null) return false;
-        // ISO-shape bypass — direct prefix match.
-        if (predicate.isoShapeBypass) {
-          return haystack.startsWith(predicate.iso ?? '');
-        }
-        return applyTypedDatePredicate(haystack, predicate);
-      }
-      // Fallback: no format declared → direct ISO `startsWith`.
-      return haystack.startsWith(needle);
-    }
+  applies: (cellValue, leafValue, { caseSensitive }) => {
+    if (cellValue instanceof Date) return leafValue == null || leafValue === '';
     // Number axis: `String(n)` for both sides. `caseSensitive` is
     // meaningless for digit strings but harmless to honor.
     if (typeof cellValue === 'number') {
@@ -364,36 +367,7 @@ const equalsOp: OperatorDefinition = {
     if (leafValue instanceof Date) return Number.isNaN(leafValue.getTime());
     return emptyForText(leafValue);
   },
-  applies: (cellValue, leafValue, { caseSensitive, columnFormat, defaultLocale, isText }) => {
-    // Date-axis format-aware branch.
-    // When the cell is a `Date` AND the leaf is a typed string AND the
-    // field declares a date-like display format, parse the leaf against
-    // the format's locale tokens. Partial typed input
-    // produces `false` (only full year + month + day matches). The
-    // ISO-shape bypass keeps direct ISO matching across all locales.
-    if (cellValue instanceof Date && typeof leafValue === 'string') {
-      if (Number.isNaN(cellValue.getTime())) return false;
-      const displayFormat = resolveDateAxisDisplayFormat(columnFormat, defaultLocale);
-      if (displayFormat != null) {
-        const haystack = dateToLocalIsoDay(cellValue);
-        const predicate = parseTypedDateNeedle(leafValue, displayFormat);
-        if (predicate == null) return false; // garbage input — no match.
-        if (predicate.isoShapeBypass) {
-          // ISO-shape leaf — match exactly when the bypass string is the
-          // full ISO date (`YYYY-MM-DD`). Year-only / year-month prefixes
-          // are partial under `equals` semantics → false.
-          const iso = predicate.iso ?? '';
-          return iso.length === 10 && haystack === iso;
-        }
-        // Partial typed input → equality requires ALL three components.
-        if (predicate.year != null && predicate.month != null && predicate.day != null) {
-          return applyTypedDatePredicate(haystack, predicate);
-        }
-        return false;
-      }
-      // No format → fall through to the existing dispatch (ISO-shape
-      // sniff + `toComparableDateMs`).
-    }
+  applies: (cellValue, leafValue, { caseSensitive, isText, ...options }) => {
     // Boolean dispatch.
     if (typeof leafValue === 'boolean') {
       if (cellValue == null) return false;
@@ -427,28 +401,12 @@ const equalsOp: OperatorDefinition = {
     }
     // Text dispatch (string or null).
     const lvStr = leafValue == null ? '' : String(leafValue);
-    // Bare-time-string dispatch (e.g. leaf `'09:15'` against a numeric ms
-    // cell value). Project BOTH sides onto the 1970-01-01 UTC time-of-day
-    // anchor so the comparison is commensurate. Without this, the picker
-    // commits `'HH:mm'` for time fields but the
-    // row cell is a ms-timestamp number; text-compare would silently fail.
-    // Skipped on a text field, where `'09:15'` is only text. When either side
-    // is not a time of day (`'90:00'`), the text comparison below decides.
-    if (!isText && isBareTimeString(lvStr)) {
-      const a = toTimeOfDayMs(cellValue);
-      const b = toTimeOfDayMs(lvStr);
-      if (!Number.isNaN(a) && !Number.isNaN(b)) return a === b;
-    }
-    // If the leaf value looks like an ISO date string, prefer date comparison
-    // regardless of the cell-value type — `toComparableDateMs` handles Date
-    // instances, ISO strings, and numeric timestamps (a common
-    // storage shape for dates: `new Date(...).getTime()`). Falls back to text compare only if leafValue
-    // is NOT ISO-shaped.
-    // Never on a text field: what is written there is text, whatever it looks like.
-    if (!isText && /^\d{4}-\d{2}-\d{2}/.test(lvStr)) {
-      const a = toComparableDateMs(cellValue);
-      const b = toComparableDateMs(lvStr);
-      if (!Number.isNaN(a) && !Number.isNaN(b)) return a === b;
+    // A text field is text, whatever is written in it. When either side is not a date or time
+    // (`'90:00'`), the text comparison below decides.
+    if (!isText) {
+      const range = readDateRange(lvStr, options);
+      const side = range ? compareToRange(cellValue, range) : Number.NaN;
+      if (!Number.isNaN(side)) return side === 0;
     }
     const haystack = toComparableString(cellValue, caseSensitive);
     const needle = toComparableString(lvStr, caseSensitive);
@@ -543,27 +501,17 @@ const betweenOp: OperatorDefinition = {
   caseSensitive: false,
   ignoresValue: false,
   isValueEmpty: emptyForRange,
-  applies: (cellValue, leafValue) => {
+  applies: (cellValue, leafValue, options) => {
     if (!Array.isArray(leafValue) || leafValue.length !== 2) return false;
     const [rawA, rawB] = leafValue as readonly [unknown, unknown];
-    // Time-of-day axis: when EITHER bound is a bare 'HH:mm' string,
-    // project both bounds AND the cell value onto the 1970-01-01 UTC
-    // anchor. Handles ms-timestamp values with picker-committed
-    // 'HH:mm' bounds.
-    if (isBareTimeString(rawA) || isBareTimeString(rawB)) {
-      const tA = toTimeOfDayMs(rawA);
-      const tB = toTimeOfDayMs(rawB);
-      if (Number.isNaN(tA) || Number.isNaN(tB)) return false;
-      const cell = toTimeOfDayMs(cellValue);
-      if (Number.isNaN(cell)) return false;
-      const lo = Math.min(tA, tB);
-      const hi = Math.max(tA, tB);
-      return cell >= lo && cell <= hi;
-    }
+    // Text in a field that shows dates is never a number: `01152026`.
+    const datesOnly =
+      typeof rawA === 'string' && typeof rawB === 'string' && typedFormatOf(options) !== null;
     // Try numeric pair first; if both convert cleanly, use numeric semantics.
     const nA = toComparableNumber(rawA);
     const nB = toComparableNumber(rawB);
     if (
+      !datesOnly &&
       !Number.isNaN(nA) &&
       !Number.isNaN(nB) &&
       // Prefer date interpretation when raw values are Date instances or ISO strings.
@@ -578,15 +526,14 @@ const betweenOp: OperatorDefinition = {
       const hi = Math.max(nA, nB);
       return cell >= lo && cell <= hi;
     }
-    // Date pair path.
-    const dA = toComparableDateMs(rawA);
-    const dB = toComparableDateMs(rawB);
-    if (Number.isNaN(dA) || Number.isNaN(dB)) return false;
-    const cell = toComparableDateMs(cellValue);
-    if (Number.isNaN(cell)) return false;
-    const lo = Math.min(dA, dB);
-    const hi = Math.max(dA, dB);
-    return cell >= lo && cell <= hi;
+    // Date pair: from the first moment of the earlier end to the last moment of the later one.
+    // Never on a text field: what is written there is not a date.
+    if (options.isText) return false;
+    const a = readBound(rawA, options);
+    const b = readBound(rawB, options);
+    if (!a || !b || a.time !== b.time) return false;
+    const both = { ...a, start: Math.min(a.start, b.start), end: Math.max(a.end, b.end) };
+    return compareToRange(cellValue, both) === 0;
   },
 };
 
@@ -607,20 +554,10 @@ const beforeOp: OperatorDefinition = {
     if (typeof leafValue === 'string') return leafValue.trim() === '';
     return false;
   },
-  applies: (cellValue, leafValue) => {
-    // Time-of-day axis: when leaf is a bare 'HH:mm' string, project the
-    // cell value to the same 1970-01-01 anchor (handles cell ms timestamps
-    // for time fields).
-    if (isBareTimeString(leafValue)) {
-      const a = toTimeOfDayMs(cellValue);
-      const b = toTimeOfDayMs(leafValue);
-      if (Number.isNaN(a) || Number.isNaN(b)) return false;
-      return a < b;
-    }
-    const a = toComparableDateMs(cellValue);
-    const b = toComparableDateMs(leafValue as unknown);
-    if (Number.isNaN(a) || Number.isNaN(b)) return false;
-    return a < b;
+  applies: (cellValue, leafValue, options) => {
+    if (options.isText) return false;
+    const range = readBound(leafValue, options);
+    return range !== null && compareToRange(cellValue, range) < 0;
   },
 };
 
@@ -632,18 +569,10 @@ const afterOp: OperatorDefinition = {
   caseSensitive: false,
   ignoresValue: false,
   isValueEmpty: beforeOp.isValueEmpty,
-  applies: (cellValue, leafValue) => {
-    // Same time-of-day projection as `before` when the leaf is bare time.
-    if (isBareTimeString(leafValue)) {
-      const a = toTimeOfDayMs(cellValue);
-      const b = toTimeOfDayMs(leafValue);
-      if (Number.isNaN(a) || Number.isNaN(b)) return false;
-      return a > b;
-    }
-    const a = toComparableDateMs(cellValue);
-    const b = toComparableDateMs(leafValue as unknown);
-    if (Number.isNaN(a) || Number.isNaN(b)) return false;
-    return a > b;
+  applies: (cellValue, leafValue, options) => {
+    if (options.isText) return false;
+    const range = readBound(leafValue, options);
+    return range !== null && compareToRange(cellValue, range) > 0;
   },
 };
 

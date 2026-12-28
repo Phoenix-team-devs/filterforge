@@ -62,7 +62,19 @@ describe('agreement with the schema', () => {
   });
 
   it('gives the same answer for every operator with every kind of value', () => {
-    const scalars = ['', 'a', '2026-01-01', '2026-01-01T10:00Z', '09:00', 0, 1.5, true, null];
+    const scalars = [
+      '',
+      'a',
+      '2026-01-01',
+      '2026-02-30',
+      '2026-01-01T10:00Z',
+      '2026-02-30T10:00',
+      '09:00',
+      0,
+      1.5,
+      true,
+      null,
+    ];
     const values = [
       ...scalars,
       ...scalars.flatMap((a) => scalars.map((b) => [a, b])),
@@ -199,6 +211,30 @@ describe('validateFilter', () => {
     expect(errors[1].message).toBe('"gt" needs a number.');
   });
 
+  it('refuses a date that does not exist, for every operator that takes a date', () => {
+    for (const value of ['2026-02-30', '2026-13-01', '2026-02-29T10:00', '2026-01-01T25:00Z']) {
+      for (const operator of ['equals', 'not-equals']) {
+        const fields = [{ name: leaf(operator, value).field, type: 'date' }] as const;
+        expect(matchesSchema(leaf(operator, value)), `${operator} ${value}`).toBe(true);
+        expect(validateFilter(leaf(operator, value)).ok, `${operator} ${value}`).toBe(true);
+        const checked = validateFilter(leaf(operator, value), { fields });
+        expect(checked.errors.map((e) => e.path)).toEqual(['/value']);
+      }
+      for (const operator of ['before', 'after']) {
+        const json = leaf(operator, value);
+        expect(matchesSchema(json), `${operator} ${value}`).toBe(false);
+        expect(validateFilter(json).errors.map((e) => e.path)).toEqual(['/value']);
+      }
+      expect(validateFilter(leaf('between', ['2026-01-01', value])).ok).toBe(false);
+    }
+    // Text that only looks a little like a date stays text.
+    for (const value of ['2026-02-30 draft', '12026-02-30', '2026-02-3', '90:00', '2/30/2026']) {
+      const json = leaf('equals', value);
+      expect(matchesSchema(json), value).toBe(true);
+      expect(validateFilter(json).ok, value).toBe(true);
+    }
+  });
+
   it('answers instead of throwing for values that are not JSON', () => {
     for (const value of [undefined, NaN, () => 1, new Date(), Symbol('x')]) {
       expect(validateFilter(value).ok).toBe(false);
@@ -243,4 +279,21 @@ describe('validateFilter', () => {
     expect(nest(101).errors[0].message).toBe('Groups are nested more than 100 deep.');
     expect(nest(100_000).ok).toBe(false);
   });
+});
+
+it('refuses a date that does not exist only on a date field', () => {
+  const fields = [
+    { name: 'joined', type: 'date' },
+    { name: 'code', type: 'text' },
+  ] as const;
+  const equals = (field: string) => ({
+    type: 'filter',
+    field,
+    operator: 'equals',
+    value: '2026-02-30',
+  });
+
+  expect(validateFilter(equals('joined'), { fields }).ok).toBe(false);
+  expect(validateFilter(equals('code'), { fields }).ok).toBe(true);
+  expect(validateFilter(equals('joined')).ok).toBe(true);
 });

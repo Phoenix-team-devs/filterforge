@@ -162,7 +162,7 @@ export interface OperatorDefinition {
    *
    * `opts` carries the field's display format and the default
    * locale so operators can coerce typed input against that display
-   * format (e.g., the date-axis branches of `startsWithOp` / `equalsOp`).
+   * format (e.g., `equals` and `before` on a date field).
    * The fields after `caseSensitive`, `isText` included, are optional — existing operators that destructure only
    * `caseSensitive` continue to work unchanged; consumer-defined operators
    * may opt into format-aware behavior by reading the new fields directly.

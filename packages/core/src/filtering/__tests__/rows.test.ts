@@ -107,6 +107,18 @@ describe('filterRows', () => {
     }
   );
 
+  it('never reads a text field as a date in before, after or between', () => {
+    const rows = [{ code: '2026-01-15' }, { code: '2026-03-01' }];
+    const codes = (operator: string, value: unknown) =>
+      filterRows(rows, leaf('code', operator, value), {
+        fields: [{ name: 'code', label: 'Code', type: 'text' }],
+      });
+
+    expect(codes('before', '2026-02-01')).toEqual([]);
+    expect(codes('after', '2026-02-01')).toEqual([]);
+    expect(codes('between', ['2026-01-01', '2026-12-31'])).toEqual([]);
+  });
+
   it('still compares times of day on date fields', () => {
     const at = new Date(2026, 0, 15, 9, 15);
     const rows = ['09:15', '09:15:00', at, at.getTime(), '10:15'].map((joined, i) => ({
@@ -117,6 +129,48 @@ describe('filterRows', () => {
     expect(names(leaf('joined', 'equals', '09:15'), rows)).toEqual(['0', '1', '2', '3']);
     expect(names(leaf('joined', 'not-equals', '09:15'), rows)).toEqual(['4']);
   });
+
+  it('compares dates and times on date fields at the precision written', () => {
+    const rows = ['09:14:59', '09:15:30', '17:00:30', '17:01'].map((time) => ({
+      ...people[0],
+      name: time,
+      joined: new Date(`2026-01-15T${time}`),
+    }));
+    expect(names(leaf('joined', 'equals', '09:15'), rows)).toEqual(['09:15:30']);
+    expect(names(leaf('joined', 'equals', '2026-01-15T09:15'), rows)).toEqual(['09:15:30']);
+    expect(names(leaf('joined', 'between', ['09:15', '17:00']), rows)).toEqual([
+      '09:15:30',
+      '17:00:30',
+    ]);
+    expect(names(leaf('joined', 'after', '2026-01-15T09:15'), rows)).toEqual(['17:00:30', '17:01']);
+  });
+
+  it('a date that does not exist matches no row', () => {
+    const rows = [new Date(2026, 2, 2), '2026-03-02', '2026-03-02T10:00', '2026-02-30T10:00'].map(
+      (joined, i) => ({ ...people[0], name: String(i), joined })
+    );
+    expect(names(leaf('joined', 'equals', '2026-02-30'), rows)).toEqual([]);
+    expect(names(leaf('joined', 'after', '2026-02-30'), rows)).toEqual([]);
+    expect(names(leaf('joined', 'not-equals', '2026-02-30'), rows)).toEqual(['0', '1', '2', '3']);
+    // A row that holds an impossible date is not 2 March either.
+    expect(names(leaf('joined', 'equals', '2026-03-02'), rows)).toEqual(['0', '1', '2']);
+  });
+
+  it.each(['starts-with', 'ends-with', 'contains', 'not-contains'])(
+    'ignores %s on a date field, also inside groups',
+    (operator) => {
+      const onDate = leaf('joined', operator, '2026-01-15');
+      const all = ['Ada', 'Bob', 'Cem'];
+      expect(names(onDate)).toEqual(all);
+      expect(names({ type: 'and', not: true, children: [onDate] })).toEqual(all);
+      expect(names(and({ type: 'or', children: [onDate] }, leaf('age', 'gt', 40)))).toEqual([
+        'Cem',
+      ]);
+      expect(names({ type: 'or', children: [onDate, leaf('name', 'equals', 'ada')] })).toEqual([
+        'Ada',
+      ]);
+    }
+  );
 
   it('ignores empty groups', () => {
     const empty: FilterExpression = { type: 'or', children: [] };
@@ -155,6 +209,7 @@ describe.each(['America/Los_Angeles', 'Asia/Tokyo'])('date-only values in %s', (
     ].map((d, i) => ({ ...people[0], name: String(i), joined: store(d) }));
 
     expect(names(leaf('joined', 'equals', '2026-01-15'), rows)).toEqual(['1', '2']);
+    expect(names(leaf('joined', 'equals', ' 2026-01-15 '), rows)).toEqual(['1', '2']);
     expect(names(leaf('joined', 'not-equals', '2026-01-15'), rows)).toEqual(['0', '3']);
     expect(names(leaf('joined', 'before', '2026-01-15'), rows)).toEqual(['0']);
     expect(names(leaf('joined', 'after', '2026-01-15'), rows)).toEqual(['3']);

@@ -1,17 +1,11 @@
 /**
- * Unit tests for the typed-value-to-ISO partial-date parser.
- *
- * Covers the parser contract and the component-to-ISO predicate evaluator.
- * Parser unit tests covering per-locale + edge case
- * matrix; ISO-shape bypass; separator-elision; zero-padding; invalid
- * component; garbage input; empty input; `applyTypedDatePredicate`.
+ * Unit tests for reading typed dates and times.
  */
 import { describe, it, expect } from 'vitest';
 import {
-  parseTypedDateNeedle,
-  applyTypedDatePredicate,
+  parseDateText,
+  parseTypedDateTime,
   typedDisplayStringToLocalDate,
-  type TypedDatePredicate,
 } from '../typedDateParser';
 
 /* ------------------------------------------------------------------ */
@@ -91,404 +85,163 @@ describe('typedDisplayStringToLocalDate — complete typed date → LOCAL Date',
   });
 });
 
-/* ------------------------------------------------------------------ */
-/* parseTypedDateNeedle — US locale (MM/dd/yyyy)                      */
-/* ------------------------------------------------------------------ */
+type Format = Parameters<typeof parseTypedDateTime>[1];
+/** The typed text as `YYYY-MM-DD HH:mm:ss`, with only the parts that were read. */
+function read(typed: string, format: Partial<Format>): string | undefined {
+  const value = parseTypedDateTime(typed, { formatType: 'date', ...format });
+  if (!value) return undefined;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const { day, time } = value;
+  return [
+    day && `${day.year}-${pad(day.month)}-${pad(day.day)}`,
+    time &&
+      [time.hour, time.minute, time.second]
+        .filter((n) => n !== undefined)
+        .map((n) => pad(n!))
+        .join(':'),
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
-describe('parseTypedDateNeedle — US locale (MM/dd/yyyy)', () => {
-  it('typing "09" yields { month: "09" }', () => {
-    expect(parseTypedDateNeedle('09', 'MM/dd/yyyy')).toEqual({ month: '09' });
+describe('parseTypedDateTime', () => {
+  it.each([
+    // Order
+    ['en-US', 'short', '3/5/2026', '2026-03-05'],
+    ['en-GB', 'short', '3/5/2026', '2026-05-03'],
+    ['de-DE', 'short', '5.3.2026', '2026-03-05'],
+    ['ja-JP', 'short', '2026/03/05', '2026-03-05'],
+    // Padding, separators
+    ['en-US', 'short', '03/05/2026', '2026-03-05'],
+    ['en-US', 'short', '03052026', '2026-03-05'],
+    ['en-US', 'short', ' 3-5-2026 ', '2026-03-05'],
+    // Two-digit years are 1950 to 2049, as the field shows them
+    ['en-US', 'short', '3/5/26', '2026-03-05'],
+    ['en-US', 'short', '3/5/50', '1950-03-05'],
+    ['en-US', 'short', '3/5/49', '2049-03-05'],
+    // Month names, in the field's style or another one of its language
+    ['en-US', 'medium', 'Mar 5, 2026', '2026-03-05'],
+    ['en-US', 'medium', 'mar 5 2026', '2026-03-05'],
+    ['en-US', 'medium', 'March 5, 2026', '2026-03-05'],
+    ['en-US', 'medium', '3/5/2026', '2026-03-05'],
+    ['en-US', 'full', 'Thursday, March 5, 2026', '2026-03-05'],
+    ['de-DE', 'long', '5. März 2026', '2026-03-05'],
+    ['es-ES', 'long', '5 de marzo de 2026', '2026-03-05'],
+    ['he-IL', 'medium', '5 במרץ 2026', '2026-03-05'],
+    ['ja-JP', 'long', '2026年3月5日', '2026-03-05'],
+    // The field's digits and calendar
+    ['fa-IR', 'short', '۱۴۰۴/۱۲/۱۴', '2026-03-05'],
+    ['fa-IR', 'short', '1404/12/14', '2026-03-05'],
+    ['fa-IR', 'medium', '۱۴ اسفند ۱۴۰۴', '2026-03-05'],
+    ['fa-IR-u-ca-gregory', 'short', '۲۰۲۶/۳/۵', '2026-03-05'],
+    ['ar-EG', 'short', '٥/٣/٢٠٢٦', '2026-03-05'],
+    ['th-TH', 'medium', '5 มี.ค. 2569', '2026-03-05'],
+    // A leap day of either calendar
+    ['en-US', 'short', '2/29/2028', '2028-02-29'],
+    ['fa-IR', 'short', '۱۴۰۳/۱۲/۳۰', '2025-03-20'],
+  ] as const)('%s %s: %s', (locale, dateStyle, typed, expected) => {
+    expect(read(typed, { locale, dateStyle })).toBe(expected);
   });
 
-  it('typing "9" (no zero-pad) preserves the digit verbatim as a prefix-or-padded predicate', () => {
-    // Behavior:
-    // single-digit MM/DD is preserved verbatim and matched via PREFIX-OR-
-    // PADDED semantics by the predicate evaluator (`'9'` matches `'09'`
-    // exact OR any month-string starting with `'9'` — only `'09'`
-    // qualifies, so behaviorally equivalent to the prior `09` exact
-    // match in the September case). Updated from the prior zero-pad
-    // normalization (`9` → `'09'`) so partial-digit input like `'0'` or
-    // `'1'` also narrows monotonically (`'0'` → matches MM 01-09; `'1'`
-    // → matches Jan 01 + Oct/Nov/Dec via the prefix branch).
-    expect(parseTypedDateNeedle('9', 'MM/dd/yyyy')).toEqual({ month: '9' });
+  it.each([
+    ['en-US', '2/30/2026'],
+    ['en-US', '2/29/2026'],
+    ['en-US', '4/31/2026'],
+    ['en-US', 'Feb 30, 2026'],
+    ['en-US', '15/3/2026'],
+    ['de-DE', '3.15.2026'],
+    ['fa-IR', '۱۴۰۴/۱۲/۳۰'],
+    ['fa-IR', '۱۴۰۴/۷/۳۱'],
+    ['en-US', '3/5'],
+    ['en-US', '2026'],
+    ['en-US', '3/5/202'],
+    ['en-US', '3/5/2026 2:05 PM'],
+    ['en-US', 'Friday, March 5, 2026'],
+    ['en-US', 'foo 3/5/2026'],
+    ['en-US', 'abc'],
+    ['en-US', ''],
+  ])('%s refuses %j', (locale, typed) => {
+    expect(read(typed, { locale })).toBeUndefined();
   });
 
-  it('typing "09/19" yields { month: "09", day: "19" }', () => {
-    // Partial typing narrows progressively. `09/19` at
-    // the parser level captures both month + day components.
-    expect(parseTypedDateNeedle('09/19', 'MM/dd/yyyy')).toEqual({
-      month: '09',
-      day: '19',
-    });
+  it.each([
+    ['en-US', {}, '2:05 PM', '14:05'],
+    ['en-US', {}, '12:05 AM', '00:05'],
+    ['en-US', {}, '12:05 pm', '12:05'],
+    ['en-US', {}, '14:05', '14:05'],
+    ['en-US', { timeStyle: 'medium' }, '2:05:07 PM', '14:05:07'],
+    ['en-US', { hourCycle: 'h11' }, '0:05 PM', '12:05'],
+    ['en-US', { hourCycle: 'h24' }, '24:05', '00:05'],
+    ['de-DE', {}, '2:05 PM', '14:05'],
+    ['fi-FI', {}, '14.05', '14:05'],
+    ['fa-IR', {}, '۱۴:۰۵', '14:05'],
+    ['ar-EG', {}, '٢:٠٥ م', '14:05'],
+    ['ko-KR', { timeStyle: 'long', hourCycle: 'h23' }, '9시 5분 7초', '09:05:07'],
+  ] as const)('time in %s %j: %s', (locale, format, typed, expected) => {
+    expect(read(typed, { formatType: 'time', locale, ...format })).toBe(expected);
   });
 
-  it('typing "09/19/1994" yields { year: "1994", month: "09", day: "19" }', () => {
-    // Full typed date in displayed format produces all
-    // three components. The downstream `equalsOp` consumes this as a
-    // complete-date predicate.
-    expect(parseTypedDateNeedle('09/19/1994', 'MM/dd/yyyy')).toEqual({
-      year: '1994',
-      month: '09',
-      day: '19',
-    });
+  it.each(['24:05', '9:5', '9:60', '13:05 AM', '9', '3/5/2026', 'noon'])(
+    'refuses the time %j',
+    (typed) => {
+      expect(read(typed, { formatType: 'time', locale: 'en-US' })).toBeUndefined();
+    }
+  );
+
+  it.each([
+    ['en-US', '3/5/2026, 2:05 PM', '2026-03-05 14:05'],
+    ['en-US', '3/5/2026 14:05:07', '2026-03-05 14:05:07'],
+    ['en-US', '3/5/2026', '2026-03-05'],
+    ['en-US', '3/5/2026 2', undefined],
+    ['da-DK', '05.03.26 14.05', '2026-03-05 14:05'],
+    ['vi-VN', '14:05 5/3/26', '2026-03-05 14:05'],
+    ['fa-IR', '۱۴۰۴/۱۲/۱۴, ۱۴:۰۵', '2026-03-05 14:05'],
+  ])('date and time in %s: %s', (locale, typed, expected) => {
+    expect(read(typed, { formatType: 'datetime', locale })).toBe(expected);
   });
 
-  it('typing "9/19/1994" (no zero-pad on month) yields the full predicate', () => {
-    // Behavior:
-    // single-digit month is preserved verbatim. Behaviorally equivalent to
-    // the zero-padded form for September matching (predicate evaluator's
-    // PREFIX-OR-PADDED branch resolves `'9'` against cell `'09'` as a
-    // padded-exact match).
-    expect(parseTypedDateNeedle('9/19/1994', 'MM/dd/yyyy')).toEqual({
-      year: '1994',
-      month: '9',
-      day: '19',
-    });
-  });
+  it('reads back what the field shows, in many languages', () => {
+    const at = [new Date(2026, 2, 5, 14, 5, 7), new Date(2026, 11, 31, 0, 9, 40)];
+    const locales =
+      'en-US en-GB fa-IR ar-EG th he ja zh-TW vi ko hu lt lv bg ru fi da es ca eu bn mn fr-CA tr de';
+    for (const locale of locales.split(' ')) {
+      for (const dateStyle of ['short', 'medium', 'long', 'full'] as const) {
+        for (const timeStyle of ['short', 'medium', 'long'] as const) {
+          for (const date of at) {
+            const shown = new Intl.DateTimeFormat(locale, { dateStyle, timeStyle }).format(date);
+            const value = parseTypedDateTime(shown, {
+              formatType: 'datetime',
+              locale,
+              dateStyle,
+              timeStyle,
+            });
+            expect(value, `${locale} ${shown}`).toEqual({
+              day: { year: 2026, month: date.getMonth() + 1, day: date.getDate() },
+              time: {
+                hour: date.getHours(),
+                minute: date.getMinutes(),
+                second: timeStyle === 'short' ? undefined : date.getSeconds(),
+              },
+            });
+          }
+        }
+      }
+    }
+  }, 20_000);
 });
 
-/* ------------------------------------------------------------------ */
-/* parseTypedDateNeedle — DE locale (dd.MM.yyyy)                      */
-/* ------------------------------------------------------------------ */
-
-describe('parseTypedDateNeedle — DE locale (dd.MM.yyyy)', () => {
-  it('typing "19" yields { day: "19" }', () => {
-    expect(parseTypedDateNeedle('19', 'dd.MM.yyyy')).toEqual({ day: '19' });
-  });
-
-  it('typing "19.09" yields { day: "19", month: "09" }', () => {
-    // DE locale: `19.09` narrows to 19 September.
-    expect(parseTypedDateNeedle('19.09', 'dd.MM.yyyy')).toEqual({
-      day: '19',
-      month: '09',
-    });
-  });
-
-  it('typing "19.09.1994" yields full { year, month, day } predicate', () => {
-    // DE locale full typed: `19.09.1994` narrows exactly.
-    expect(parseTypedDateNeedle('19.09.1994', 'dd.MM.yyyy')).toEqual({
-      year: '1994',
-      month: '09',
-      day: '19',
-    });
-  });
-
-  it('typing "19." (trailing separator) yields { day: "19" }', () => {
-    // Trailing separator advances past the
-    // current component without populating the next; the predicate stays
-    // as day-only.
-    expect(parseTypedDateNeedle('19.', 'dd.MM.yyyy')).toEqual({ day: '19' });
-  });
-});
-
-/* ------------------------------------------------------------------ */
-/* parseTypedDateNeedle — ISO locale (yyyy-MM-dd)                     */
-/* ------------------------------------------------------------------ */
-
-describe('parseTypedDateNeedle — ISO locale (yyyy-MM-dd)', () => {
-  it('typing "1994" matches the ISO-shape bypass regardless of column locale', () => {
-    // ISO-shape detection bypasses the locale
-    // parser. The result has `isoShapeBypass: true` and `iso: "1994"`.
-    const result = parseTypedDateNeedle('1994', 'yyyy-MM-dd');
-    expect(result).toEqual({ isoShapeBypass: true, iso: '1994' });
-  });
-
-  it('typing "1994-09" yields ISO-shape bypass with full prefix', () => {
-    const result = parseTypedDateNeedle('1994-09', 'yyyy-MM-dd');
-    expect(result).toEqual({ isoShapeBypass: true, iso: '1994-09' });
-  });
-
-  it('typing "1994-09-19" yields ISO-shape bypass with full date', () => {
-    const result = parseTypedDateNeedle('1994-09-19', 'yyyy-MM-dd');
-    expect(result).toEqual({ isoShapeBypass: true, iso: '1994-09-19' });
-  });
-});
-
-/* ------------------------------------------------------------------ */
-/* ISO-shape bypass — works across any locale (ISO contract preserved)*/
-/* ------------------------------------------------------------------ */
-
-describe('parseTypedDateNeedle — ISO-shape bypass across locales', () => {
-  it('typing "1994" against US locale (MM/dd/yyyy) bypasses to ISO', () => {
-    // Preserves the ISO contract:
-    // ISO-shape input matches against any locale's grid.
-    expect(parseTypedDateNeedle('1994', 'MM/dd/yyyy')).toEqual({
-      isoShapeBypass: true,
-      iso: '1994',
-    });
-  });
-
-  it('typing "1994-09" against DE locale (dd.MM.yyyy) bypasses to ISO', () => {
-    expect(parseTypedDateNeedle('1994-09', 'dd.MM.yyyy')).toEqual({
-      isoShapeBypass: true,
-      iso: '1994-09',
-    });
-  });
-
-  it('typing "1994-09-19" against any locale bypasses to ISO', () => {
-    expect(parseTypedDateNeedle('1994-09-19', 'MM/dd/yyyy')).toEqual({
-      isoShapeBypass: true,
-      iso: '1994-09-19',
-    });
-    expect(parseTypedDateNeedle('1994-09-19', 'dd.MM.yyyy')).toEqual({
-      isoShapeBypass: true,
-      iso: '1994-09-19',
-    });
-  });
-
-  it('non-ISO-shape but ISO-looking inputs (e.g., "94-09") are NOT bypassed', () => {
-    // The ISO regex `/^\d{4}(-\d{2}(-\d{2})?)?$/` requires exactly 4-digit
-    // year. `94-09` has 2-digit year → falls through to locale parser.
-    const result = parseTypedDateNeedle('94-09', 'MM/dd/yyyy');
-    expect(result?.isoShapeBypass).not.toBe(true);
-  });
-});
-
-/* ------------------------------------------------------------------ */
-/* Separator-elision (lenient policy)                                 */
-/* ------------------------------------------------------------------ */
-
-describe('parseTypedDateNeedle — separator-elision (lenient policy)', () => {
-  it('typing "0919" against MM/dd/yyyy yields { month: "09", day: "19" }', () => {
-    // Separator-elision is supported
-    // (forgiving). `0919` against `MM/DD/YYYY` is consumed as
-    // `MM=09, DD=19`. The user can type without separators in fast input.
-    expect(parseTypedDateNeedle('0919', 'MM/dd/yyyy')).toEqual({
-      month: '09',
-      day: '19',
-    });
-  });
-
-  it('typing "091994" against MM/dd/yyyy yields { month: "09", day: "19", year: "94" } (partial year)', () => {
-    // `091994` against MM/dd/yyyy consumes 6
-    // digits total as MM=09 (2) + DD=19 (2) + YYYY-prefix=94 (the last 2
-    // of the expected 4). Year is a 2-char prefix; the predicate evaluator
-    // treats the year token as `iso.slice(0, year.length) === year`,
-    // so `'94'` matches `'94xx'`-era ISO cells. (The test name's
-    // `year: "94"` is the authoritative expectation; the original test
-    // body's `year: "1994"` was internally inconsistent — only 6 input
-    // chars exist; can't materialize a 4-char year.)
-    expect(parseTypedDateNeedle('091994', 'MM/dd/yyyy')).toEqual({
-      month: '09',
-      day: '19',
-      year: '94',
-    });
-  });
-});
-
-/* ------------------------------------------------------------------ */
-/* Invalid component values                                            */
-/* ------------------------------------------------------------------ */
-
-describe('parseTypedDateNeedle — invalid component values', () => {
-  it('typing "99" (invalid month) against MM/dd/yyyy returns null', () => {
-    // Invalid component value → "no rows match".
-    // `99` as month is invalid (month > 12).
-    expect(parseTypedDateNeedle('99', 'MM/dd/yyyy')).toBeNull();
-  });
-
-  it('typing "13/01/2026" (invalid month) against MM/dd/yyyy returns null', () => {
-    // 13 is not a valid month — parser rejects the input entirely.
-    expect(parseTypedDateNeedle('13/01/2026', 'MM/dd/yyyy')).toBeNull();
-  });
-
-  it('typing "32" (invalid day) against dd.MM.yyyy returns null', () => {
-    // `32` as day is invalid (day > 31).
-    expect(parseTypedDateNeedle('32', 'dd.MM.yyyy')).toBeNull();
-  });
-});
-
-/* ------------------------------------------------------------------ */
-/* Garbage input                                                       */
-/* ------------------------------------------------------------------ */
-
-describe('parseTypedDateNeedle — garbage input', () => {
-  it('typing "abc" (no digits) returns null', () => {
-    // No digits at all → "no rows match".
-    expect(parseTypedDateNeedle('abc', 'MM/dd/yyyy')).toBeNull();
-  });
-
-  it('typing "xyz123" mixed alpha+digits — alpha is non-digit, treated as separator advance', () => {
-    // The walker treats non-digit as "advance past current token". So
-    // `xyz123` advances past 3 tokens (MM, DD, YYYY) before consuming
-    // any digits — yields the result of consuming `123` AFTER all tokens
-    // are exhausted (no digits captured → null).
-    const result = parseTypedDateNeedle('xyz123', 'MM/dd/yyyy');
-    expect(result).toBeNull();
-  });
-});
-
-/* ------------------------------------------------------------------ */
-/* Empty input                                                         */
-/* ------------------------------------------------------------------ */
-
-describe('parseTypedDateNeedle — empty input', () => {
-  it('typing "" returns empty predicate (no components set)', () => {
-    // Empty needle yields a "match-all" predicate
-    // (no components set). Caller treats this as the existing
-    // `startsWithOp` empty-needle invariant.
-    expect(parseTypedDateNeedle('', 'MM/dd/yyyy')).toEqual({});
-  });
-
-  it('typing "  " (whitespace) trims to empty → empty predicate', () => {
-    // Whitespace is not a recognizable component; trims via `input.trim()`
-    // in the walker. Returns empty (match-all).
-    expect(parseTypedDateNeedle('  ', 'MM/dd/yyyy')).toEqual({});
-  });
-});
-
-/* ------------------------------------------------------------------ */
-/* applyTypedDatePredicate — predicate shapes              */
-/* ------------------------------------------------------------------ */
-
-describe('applyTypedDatePredicate — year-only predicate', () => {
-  const iso = '1994-09-19';
-
-  it('{ year: "1994" } matches the 1994-09-19 cell', () => {
-    expect(applyTypedDatePredicate(iso, { year: '1994' })).toBe(true);
-  });
-
-  it('{ year: "1995" } does NOT match the 1994-09-19 cell', () => {
-    expect(applyTypedDatePredicate(iso, { year: '1995' })).toBe(false);
-  });
-
-  it('{ year: "19" } (partial year prefix) matches all 19xx years', () => {
-    // Year prefix `'19'` matches any year starting with `19`.
-    expect(applyTypedDatePredicate('1994-09-19', { year: '19' })).toBe(true);
-    expect(applyTypedDatePredicate('1985-01-01', { year: '19' })).toBe(true);
-    expect(applyTypedDatePredicate('2003-09-19', { year: '19' })).toBe(false);
-    expect(applyTypedDatePredicate('2003-09-19', { year: '20' })).toBe(true);
-  });
-});
-
-describe('applyTypedDatePredicate — month-only predicate', () => {
-  it('{ month: "09" } matches September across any year', () => {
-    // Month-only predicate uses `iso.slice(5, 7)`.
-    expect(applyTypedDatePredicate('1994-09-19', { month: '09' })).toBe(true);
-    expect(applyTypedDatePredicate('2026-09-01', { month: '09' })).toBe(true);
-    expect(applyTypedDatePredicate('1985-09-30', { month: '09' })).toBe(true);
-  });
-
-  it('{ month: "09" } does NOT match non-September dates', () => {
-    expect(applyTypedDatePredicate('1994-08-19', { month: '09' })).toBe(false);
-    expect(applyTypedDatePredicate('1994-10-19', { month: '09' })).toBe(false);
-  });
-});
-
-describe('applyTypedDatePredicate — day-only predicate', () => {
-  it('{ day: "19" } matches the 19th of any month/year', () => {
-    // Day-only predicate uses `iso.slice(8, 10)`.
-    expect(applyTypedDatePredicate('1994-09-19', { day: '19' })).toBe(true);
-    expect(applyTypedDatePredicate('2026-01-19', { day: '19' })).toBe(true);
-  });
-
-  it('{ day: "19" } does NOT match other days', () => {
-    expect(applyTypedDatePredicate('1994-09-18', { day: '19' })).toBe(false);
-    expect(applyTypedDatePredicate('1994-09-20', { day: '19' })).toBe(false);
-  });
-});
-
-describe('applyTypedDatePredicate — combined predicates', () => {
-  it('{ year: "1994", month: "09" } matches September 1994 (any day)', () => {
-    expect(applyTypedDatePredicate('1994-09-19', { year: '1994', month: '09' })).toBe(true);
-    expect(applyTypedDatePredicate('1994-09-01', { year: '1994', month: '09' })).toBe(true);
-  });
-
-  it('{ year: "1994", month: "08" } does NOT match September 1994', () => {
-    expect(applyTypedDatePredicate('1994-09-19', { year: '1994', month: '08' })).toBe(false);
-  });
-
-  it('{ year: "1994", month: "09", day: "19" } matches exactly the 1994-09-19 cell', () => {
-    expect(
-      applyTypedDatePredicate('1994-09-19', {
-        year: '1994',
-        month: '09',
-        day: '19',
-      })
-    ).toBe(true);
-  });
-
-  it('{ year: "1994", month: "09", day: "20" } does NOT match 1994-09-19', () => {
-    expect(
-      applyTypedDatePredicate('1994-09-19', {
-        year: '1994',
-        month: '09',
-        day: '20',
-      })
-    ).toBe(false);
-  });
-
-  it('{ month: "09", day: "19" } matches the 19th-of-September across years', () => {
-    expect(applyTypedDatePredicate('1994-09-19', { month: '09', day: '19' })).toBe(true);
-    expect(applyTypedDatePredicate('2026-09-19', { month: '09', day: '19' })).toBe(true);
-    expect(applyTypedDatePredicate('1994-09-20', { month: '09', day: '19' })).toBe(false);
-    expect(applyTypedDatePredicate('1994-08-19', { month: '09', day: '19' })).toBe(false);
-  });
-});
-
-describe('applyTypedDatePredicate — ISO-shape bypass', () => {
-  it('{ isoShapeBypass: true, iso: "1994" } matches via iso.startsWith', () => {
-    // ISO bypass path uses direct `iso.startsWith` semantics.
-    expect(
-      applyTypedDatePredicate('1994-09-19', {
-        isoShapeBypass: true,
-        iso: '1994',
-      })
-    ).toBe(true);
-    expect(
-      applyTypedDatePredicate('1995-09-19', {
-        isoShapeBypass: true,
-        iso: '1994',
-      })
-    ).toBe(false);
-  });
-
-  it('{ isoShapeBypass: true, iso: "1994-09" } matches Sept 1994 prefix', () => {
-    expect(
-      applyTypedDatePredicate('1994-09-19', {
-        isoShapeBypass: true,
-        iso: '1994-09',
-      })
-    ).toBe(true);
-    expect(
-      applyTypedDatePredicate('1994-10-01', {
-        isoShapeBypass: true,
-        iso: '1994-09',
-      })
-    ).toBe(false);
-  });
-
-  it('{ isoShapeBypass: true, iso: "1994-09-19" } matches exact ISO', () => {
-    expect(
-      applyTypedDatePredicate('1994-09-19', {
-        isoShapeBypass: true,
-        iso: '1994-09-19',
-      })
-    ).toBe(true);
-    expect(
-      applyTypedDatePredicate('1994-09-20', {
-        isoShapeBypass: true,
-        iso: '1994-09-19',
-      })
-    ).toBe(false);
-  });
-});
-
-describe('applyTypedDatePredicate — empty predicate (match-all)', () => {
-  it('{} matches every ISO date', () => {
-    // Empty predicate is the "no narrowing" sentinel.
-    expect(applyTypedDatePredicate('1994-09-19', {})).toBe(true);
-    expect(applyTypedDatePredicate('2026-01-01', {})).toBe(true);
-    expect(applyTypedDatePredicate('1900-12-31', {})).toBe(true);
-  });
-});
-
-describe('TypedDatePredicate type — exported public surface', () => {
-  it('predicate fields are all optional (compile-time check via empty literal)', () => {
-    // Validates the `TypedDatePredicate` interface is exported with the
-    // documented optional-fields shape. The cast is a compile-time
-    // assertion — runtime is no-op.
-    const p: TypedDatePredicate = {};
-    expect(p).toEqual({});
+describe('parseDateText', () => {
+  it('is NaN for a day that does not exist, with or without a time', () => {
+    for (const text of [
+      '2026-02-30',
+      '2026-02-29',
+      '2026-02-30T10:00',
+      '2026-02-30 10:00Z',
+      '2026-13-01',
+    ]) {
+      expect(parseDateText(text), text).toBeNaN();
+    }
+    expect(parseDateText('2028-02-29')).toBe(Date.UTC(2028, 1, 29));
+    expect(parseDateText('0001-01-01')).toBe(Date.parse('0001-01-01'));
   });
 });

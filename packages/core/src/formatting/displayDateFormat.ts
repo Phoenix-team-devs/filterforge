@@ -116,48 +116,35 @@ function partsToTokenString(
   return out;
 }
 
+/** The `Intl.DateTimeFormat` that shows a field's values, optionally in a given time zone. */
+export function getDisplayDateFormatter(
+  input: ResolveDisplayDateFormatInput,
+  timeZone?: string
+): Intl.DateTimeFormat {
+  // The field's own locale beats the default.
+  const rawLocale = input.locale ?? input.defaultLocale ?? undefined;
+  const locale = rawLocale ? canonicalizeLocaleTag(rawLocale) : undefined;
+
+  const opts: Intl.DateTimeFormatOptions = {};
+  if (input.formatType !== 'time') opts.dateStyle = input.dateStyle ?? 'short';
+  if (input.formatType !== 'date') {
+    opts.timeStyle = input.timeStyle ?? 'short';
+    if (input.hourCycle != null) {
+      opts.hourCycle = input.hourCycle;
+    } else if (input.hour12 !== undefined) {
+      opts.hourCycle = input.hour12 ? 'h12' : 'h23';
+    }
+  }
+  if (timeZone !== undefined) opts.timeZone = timeZone;
+  return getCachedDateTimeFormat(locale, opts);
+}
+
 /**
  * Resolves the format token string (`MM/dd/yyyy`, `dd.MM.yyyy`, …) that `Intl.DateTimeFormat` uses
  * for the given options.
  */
 export function resolveDisplayDateFormat(input: ResolveDisplayDateFormatInput): string {
-  // 1. Effective locale (the field's own locale beats the default).
-  const rawLocale = input.locale ?? input.defaultLocale ?? undefined;
-  const locale = rawLocale ? canonicalizeLocaleTag(rawLocale) : undefined;
-
-  // 2. Build Intl options per formatType.
-  const hourOptionsBase: Intl.DateTimeFormatOptions = {};
-  if (input.hourCycle != null) {
-    hourOptionsBase.hourCycle = input.hourCycle;
-  } else if (input.hour12 !== undefined) {
-    hourOptionsBase.hourCycle = input.hour12 ? 'h12' : 'h23';
-  }
-
-  let intlOpts: Intl.DateTimeFormatOptions;
-  switch (input.formatType) {
-    case 'date': {
-      intlOpts = { dateStyle: input.dateStyle ?? 'short' };
-      break;
-    }
-    case 'datetime': {
-      intlOpts = {
-        dateStyle: input.dateStyle ?? 'short',
-        timeStyle: input.timeStyle ?? 'short',
-        ...hourOptionsBase,
-      };
-      break;
-    }
-    case 'time': {
-      intlOpts = {
-        timeStyle: input.timeStyle ?? 'short',
-        ...hourOptionsBase,
-      };
-      break;
-    }
-  }
-
-  // 3. Format the anchor + walk parts.
-  const fmt = getCachedDateTimeFormat(locale, intlOpts);
+  const fmt = getDisplayDateFormatter(input);
   const resolvedOptions = fmt.resolvedOptions() as Intl.ResolvedDateTimeFormatOptions & {
     hourCycle?: string;
   };
