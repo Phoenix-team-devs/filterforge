@@ -12,7 +12,10 @@
     "predicate",
     "and-or",
     "data-grid",
-    "typescript"
+    "typescript",
+    "filtering",
+    "filter-engine",
+    "headless"
   ],
   "license": "MIT",
   "type": "module",
