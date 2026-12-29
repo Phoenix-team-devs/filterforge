@@ -266,3 +266,28 @@ describe('filterRows: empty cells in a yes/no field', () => {
     expect(filterRows([{ name: '  ' }], tree, { fields })).toEqual([]);
   });
 });
+
+describe('filterRows: a broken value is no value for text operators', () => {
+  const broken = [{ name: NaN }, { name: new Date('x') }];
+  const count = (operator: string, value: string) =>
+    filterRows(broken, leaf('name', operator, value), { fields }).length;
+
+  it.each([
+    ['contains', 'a'],
+    ['starts-with', 'n'],
+    ['starts-with', 'inv'],
+    ['ends-with', 'n'],
+    ['ends-with', 'date'],
+    ['equals', 'NaN'],
+    ['equals', 'Invalid Date'],
+  ])('%s %s does not match it', (operator, value) => {
+    expect(count(operator, value)).toBe(0);
+  });
+
+  it.each([
+    ['not-contains', 'a'],
+    ['not-equals', 'NaN'],
+  ])('%s %s keeps it', (operator, value) => {
+    expect(count(operator, value)).toBe(2);
+  });
+});

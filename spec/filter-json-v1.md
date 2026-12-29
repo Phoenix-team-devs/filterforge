@@ -82,6 +82,8 @@ and `equals false` do not. On other fields, text with only spaces is not empty. 
 `filterRows` and `createPredicate` do this for fields declared as `boolean`; with `evaluateFilterExpression`, set
 `isBoolean: true` for the field in `columnContext`.
 
+`NaN` and an invalid date are not values: text searches do not find them as text.
+
 A row without a value never matches `equals`, `contains`, `gt` and the like, so it does match `not-equals`,
 `not-contains` and a group with `not: true`. SQL leaves such rows out unless the query says otherwise.
 

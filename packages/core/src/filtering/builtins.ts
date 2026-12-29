@@ -23,6 +23,11 @@ function toComparableString(v: unknown, caseSensitive: boolean): string {
   return caseSensitive ? s : s.toLowerCase();
 }
 
+/** The text of a cell. A cell without a value (`NaN` or an invalid date too) has none. */
+function toCellText(cellValue: unknown, caseSensitive: boolean): string {
+  return cellIsEmpty(cellValue) ? '' : toComparableString(cellValue, caseSensitive);
+}
+
 function toComparableNumber(v: unknown): number {
   if (typeof v === 'number') return v;
   if (typeof v === 'string') {
@@ -260,7 +265,7 @@ const containsOp: OperatorDefinition = {
   ignoresValue: false,
   isValueEmpty: emptyForText,
   applies: (cellValue, leafValue, { caseSensitive }) => {
-    const haystack = toComparableString(cellValue, caseSensitive);
+    const haystack = toCellText(cellValue, caseSensitive);
     const needle = toComparableString(leafValue, caseSensitive);
     if (needle.length === 0) return true;
     return haystack.includes(needle);
@@ -276,7 +281,7 @@ const notContainsOp: OperatorDefinition = {
   ignoresValue: false,
   isValueEmpty: emptyForText,
   applies: (cellValue, leafValue, { caseSensitive }) => {
-    const haystack = toComparableString(cellValue, caseSensitive);
+    const haystack = toCellText(cellValue, caseSensitive);
     const needle = toComparableString(leafValue, caseSensitive);
     if (needle.length === 0) return true;
     return !haystack.includes(needle);
@@ -288,8 +293,8 @@ const notContainsOp: OperatorDefinition = {
  *
  * Per-axis coercion contract:
  *
- * - **Text axis (default branch).** Both haystack and needle coerce through
- *   `toComparableString(...)` so the `caseSensitive` flag is honored.
+ * - **Text axis (default branch).** The cell goes through `toCellText(...)` and the needle through
+ *   `toComparableString(...)`, so the `caseSensitive` flag is honored.
  *   `"".startsWith(anything)` semantics — an empty needle matches every row,
  *   preserving the existing "filter-not-yet-typed" affordance.
  *
@@ -322,7 +327,7 @@ const startsWithOp: OperatorDefinition = {
       return haystack.startsWith(needle);
     }
     // Text axis (default — preserves existing behavior).
-    const haystack = toComparableString(cellValue, caseSensitive);
+    const haystack = toCellText(cellValue, caseSensitive);
     const needle = toComparableString(leafValue, caseSensitive);
     if (needle.length === 0) return true;
     return haystack.startsWith(needle);
@@ -338,7 +343,7 @@ const endsWithOp: OperatorDefinition = {
   ignoresValue: false,
   isValueEmpty: emptyForText,
   applies: (cellValue, leafValue, { caseSensitive }) => {
-    const haystack = toComparableString(cellValue, caseSensitive);
+    const haystack = toCellText(cellValue, caseSensitive);
     const needle = toComparableString(leafValue, caseSensitive);
     if (needle.length === 0) return true;
     return haystack.endsWith(needle);
@@ -404,7 +409,7 @@ const equalsOp: OperatorDefinition = {
       const side = range ? compareToRange(cellValue, range) : Number.NaN;
       if (!Number.isNaN(side)) return side === 0;
     }
-    const haystack = toComparableString(cellValue, caseSensitive);
+    const haystack = toCellText(cellValue, caseSensitive);
     const needle = toComparableString(lvStr, caseSensitive);
     return haystack === needle;
   },
