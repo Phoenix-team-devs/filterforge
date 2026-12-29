@@ -39,7 +39,8 @@ export interface RowFilterOptions {
 /**
  * Turns a filter tree into a function that tests one row.
  *
- * Conditions without a value yet and empty groups are ignored. On a `'date'` field, a `YYYY-MM-DD`
+ * Conditions without a value yet and empty groups are ignored. A field a row does not have counts as
+ * no value, also when its name is a built-in such as `constructor`. On a `'date'` field, a `YYYY-MM-DD`
  * filter value matches the calendar day in the local time zone, whether the row holds a `Date`, a
  * timestamp or an ISO string. A value with a time matches the whole minute or second it names.
  * With `strictMatching`, `equals` and `not-equals` read only a `Date` cell as a date.
@@ -86,7 +87,12 @@ export function createPredicate<Row extends object>(
   const prepared = prepare(tree);
   if (prepared === null) return () => true;
   return (row) => {
-    const getValue = (field: string) => (row as Record<string, unknown>)[field];
+    // Getters of a class live on its prototype, so inherited values are read too, except the names
+    // every object has from `Object.prototype`: `constructor`, `toString`, `__proto__` and the like.
+    const getValue = (field: string) =>
+      Object.prototype.hasOwnProperty.call(row, field) || !(field in Object.prototype)
+        ? (row as Record<string, unknown>)[field]
+        : undefined;
     return evaluateFilterExpression(prepared, row, getValue, { columnContext, strictMatching });
   };
 }
