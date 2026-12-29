@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { createPredicate, filterRows, type FieldDef, type FilterExpression } from '..';
+import {
+  createPredicate,
+  evaluateFilterExpression,
+  filterRows,
+  type FieldDef,
+  type FilterExpression,
+} from '..';
 
 interface Person {
   name: string;
@@ -357,6 +363,56 @@ describe.each(['America/New_York', 'Europe/Istanbul', 'Asia/Tokyo'])(
     });
   }
 );
+
+describe('strictMatching', () => {
+  const found = (type: FieldDef['type'], cell: unknown, value: unknown, operator = 'equals') =>
+    [false, true].map(
+      (strictMatching) =>
+        filterRows([{ v: cell }], leaf('v', operator, value), {
+          fields: [{ name: 'v', label: 'V', type }],
+          strictMatching,
+        }).length
+    );
+  const day = new Date(2026, 0, 15, 9, 15);
+
+  it.each([
+    ['number', '007', 7],
+    ['number', '0x7', 7],
+    ['number', true, 1],
+    ['boolean', 2, true],
+    ['boolean', 'yes', true],
+    ['boolean', 0, false],
+    ['text', 7, '7'],
+    ['date', day.getTime(), '2026-01-15'],
+    ['date', '2026-01-15T09:15', '2026-01-15'],
+    ['date', '09:15:00', '09:15'],
+    ['date', '2026-01-15T09:15', '2026-01-15T09:15:00'],
+    ['date', '2026-01-15', new Date(2026, 0, 15)],
+  ] as const)('matches a %s cell %j with %j only when converting', (type, cell, value) => {
+    expect(found(type, cell, value)).toEqual([1, 0]);
+    expect(found(type, cell, value, 'not-equals')).toEqual([0, 1]);
+  });
+
+  it.each([
+    ['number', 7, 7],
+    ['boolean', true, true],
+    ['text', 'Ada', 'ada'],
+    ['date', day, '2026-01-15'],
+    ['date', day, '09:15'],
+    ['date', day, '2026-01-15T09:15'],
+    ['date', day, day],
+    ['date', '2026-01-15', '2026-01-15'],
+    ['date', '09:15', '09:15'],
+  ] as const)('matches a %s cell %j with %j in both modes', (type, cell, value) => {
+    expect(found(type, cell, value)).toEqual([1, 1]);
+  });
+
+  it('reaches evaluateFilterExpression', () => {
+    const match = (strictMatching: boolean) =>
+      evaluateFilterExpression(leaf('v', 'equals', 7), null, () => '7', { strictMatching });
+    expect([match(false), match(true)]).toEqual([true, false]);
+  });
+});
 
 describe('number checks on a date field', () => {
   const rows = [{ v: '2026-01-15' }, { v: new Date(2026, 2, 1) }];

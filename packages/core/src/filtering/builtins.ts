@@ -396,12 +396,17 @@ const equalsOp: OperatorDefinition = {
     if (leafValue instanceof Date) return Number.isNaN(leafValue.getTime());
     return emptyForText(leafValue);
   },
-  applies: (cellValue, leafValue, { caseSensitive, isText, isDate, ...options }) => {
+  applies: (
+    cellValue,
+    leafValue,
+    { caseSensitive, isText, isDate, strictMatching, ...options }
+  ) => {
     // Boolean dispatch.
     if (typeof leafValue === 'boolean') {
       if (cellValue == null) return false;
       // Coerce common boolean string forms.
       if (typeof cellValue === 'boolean') return cellValue === leafValue;
+      if (strictMatching) return false;
       if (typeof cellValue === 'number') {
         if (Number.isNaN(cellValue)) return false;
         return (cellValue !== 0) === leafValue;
@@ -418,12 +423,14 @@ const equalsOp: OperatorDefinition = {
     }
     // Numeric dispatch.
     if (typeof leafValue === 'number') {
+      if (strictMatching) return cellValue === leafValue;
       const a = toComparableNumber(cellValue);
       if (Number.isNaN(a) || Number.isNaN(leafValue)) return false;
       return a === leafValue;
     }
     // Date dispatch (Date instance).
     if (leafValue instanceof Date) {
+      if (strictMatching && !(cellValue instanceof Date)) return false;
       const a = toComparableDateMs(cellValue);
       const b = leafValue.getTime();
       if (Number.isNaN(a) || Number.isNaN(b)) return false;
@@ -433,11 +440,13 @@ const equalsOp: OperatorDefinition = {
     const lvStr = leafValue == null ? '' : String(leafValue);
     // Only a date field holds dates and times. Any other field compares what is written, as does a
     // value that is not a date or time (`'90:00'`). `isDate` is unset when the field type is unknown.
-    if (!isText && isDate !== false) {
+    // Strict: a `Date` cell is a date; text is compared as written.
+    if (!isText && isDate !== false && (!strictMatching || cellValue instanceof Date)) {
       const range = readDateRange(lvStr, options);
       const side = range ? compareToRange(cellValue, range) : Number.NaN;
       if (!Number.isNaN(side)) return side === 0;
     }
+    if (strictMatching && typeof cellValue !== 'string') return false;
     const haystack = toCellText(cellValue, caseSensitive);
     const needle = toComparableString(lvStr, caseSensitive);
     return haystack === needle;
