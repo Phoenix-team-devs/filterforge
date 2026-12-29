@@ -261,7 +261,7 @@ describe('filterRows: empty cells in a yes/no field', () => {
     expect(match('equals', false)).toEqual(['no']);
   });
 
-  it('keeps text with only spaces as a value in other fields', () => {
+  it('keeps text with only whitespace as a value in other fields', () => {
     const tree = leaf('name', 'is-empty', null);
     expect(filterRows([{ name: '  ' }], tree, { fields })).toEqual([]);
   });

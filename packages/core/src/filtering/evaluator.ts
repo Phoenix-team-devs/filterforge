@@ -15,7 +15,7 @@ export interface ColumnFilterContext {
   defaultLocale?: string;
   /** `true` when the field holds text, so a value such as `09:15` is not read as a time. */
   isText?: boolean;
-  /** `true` for a yes/no field, where text with only spaces counts as empty. */
+  /** `true` for a yes/no field, where text with only whitespace counts as empty. */
   isBoolean?: boolean;
 }
 

@@ -576,7 +576,7 @@ const afterOp: OperatorDefinition = {
 /* Universal empty-axis operators                                      */
 /* ------------------------------------------------------------------ */
 
-/** Text with only spaces is a value, except in a yes/no field. */
+/** Text with only whitespace is a value, except in a yes/no field. */
 function cellIsEmpty(cellValue: unknown, isBoolean?: boolean): boolean {
   if (cellValue == null) return true;
   if (typeof cellValue === 'string') return (isBoolean ? cellValue.trim() : cellValue) === '';
