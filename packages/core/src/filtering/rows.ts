@@ -3,6 +3,7 @@
  */
 import { evaluateFilterExpression, isFilterActive, type ColumnFilterContext } from './evaluator';
 import type { FilterExpression, FilterOperator } from './types';
+import { misfitsField } from './builtins';
 
 export type FieldType = 'text' | 'number' | 'date' | 'boolean' | 'select';
 
@@ -35,8 +36,10 @@ export interface RowFilterOptions {
  *
  * Conditions without a value yet and empty groups are ignored. On a `'date'` field, a `YYYY-MM-DD`
  * filter value matches the calendar day in the local time zone, whether the row holds a `Date`, a
- * timestamp or an ISO string. A value with a time matches the whole minute or second it names. Text
- * operators such as `starts-with` do not exist for dates, so on a `'date'` field they are ignored too.
+ * timestamp or an ISO string. A value with a time matches the whole minute or second it names.
+ *
+ * A condition that does not fit its field is ignored too: a text operator such as `starts-with` on a
+ * `'date'` field, or `before`, `after` and a `between` of dates on a `'text'` or `'select'` field.
  *
  * Only on a `'date'` field are `equals` and `not-equals` values read as dates or times. On any other
  * field a value such as `09:15` is compared as text.
@@ -47,7 +50,7 @@ export function createPredicate<Row extends object>(
   tree: FilterExpression,
   { fields }: RowFilterOptions
 ): (row: Row) => boolean {
-  const dateFields = new Set(fields.filter((f) => f.type === 'date').map((f) => f.name));
+  const types = new Map(fields.map((f) => [f.name, f.type]));
   // What the operators need to know about a field: only a date field reads a value as a date or time,
   // and in a yes/no field text with only spaces is empty.
   const columnContext = new Map<string, ColumnFilterContext>(
@@ -69,7 +72,8 @@ export function createPredicate<Row extends object>(
     if (!isFilterActive(node)) return null;
     // A field that is not declared is not a date field.
     if (!columnContext.has(node.field)) columnContext.set(node.field, { isDate: false });
-    return dateFields.has(node.field) && TEXT_OPERATORS.has(node.operator) ? null : node;
+    const type = types.get(node.field);
+    return type && misfitsField(type, node.operator, node.value) ? null : node;
   };
 
   const prepared = prepare(tree);
@@ -88,6 +92,3 @@ export function filterRows<Row extends object>(
 ): Row[] {
   return rows.filter(createPredicate<Row>(tree, options));
 }
-
-/** Dates have no text operators, so a condition that uses one there is ignored. */
-const TEXT_OPERATORS = new Set<string>(['contains', 'not-contains', 'starts-with', 'ends-with']);

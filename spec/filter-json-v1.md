@@ -102,7 +102,9 @@ more rows or fewer.
   alike it means that calendar day wherever it is read, from local midnight, so a saved filter does not move to another day in another time zone.
 - **A date and time** is `YYYY-MM-DDTHH:mm`, with optional seconds, and an optional `Z` or offset such as
   `+03:30`, up to 14 hours. Without an offset it is local time.
-- On a text or select field, `before`, `after` and a `between` of dates match nothing: text is not a date.
+- On a text or select field, `before`, `after` and a `between` of dates do not fit: text is not a date. Neither does
+  a text operator on a date field. A reader that knows the fields should report such a condition and, when
+  filtering, skip it as if it were not there.
 - **A time of day** is `HH:mm` or `HH:mm:ss`, in 24-hour form. Only a date field reads an `equals` or `not-equals` value as
   a date or time; on any other field such a value, and a date-shaped one, is text. In `@filterforge/core`,
   `filterRows` and `createPredicate` do this from the declared field types; with `evaluateFilterExpression`, set
@@ -146,7 +148,7 @@ if (result.ok) {
 
 `validateFilter` checks the format. It does not know which custom operators your app has, and it knows the
 fields only when you pass them: `validateFilter(json, { fields })` also refuses a date that does not exist in
-`equals` and `not-equals` on a date field. A
+`equals` and `not-equals` on a date field, and an operator that does not fit its field. A
 server must still check that the user may filter by a field, and must never build SQL from the text of a
 filter.
 

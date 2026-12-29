@@ -107,16 +107,35 @@ describe('filterRows', () => {
     }
   );
 
-  it('never reads a text field as a date in before, after or between', () => {
+  it.each(['text', 'select'] as const)('skips a date check on a %s field', (type) => {
     const rows = [{ code: '2026-01-15' }, { code: '2026-03-01' }];
-    const codes = (operator: string, value: unknown) =>
-      filterRows(rows, leaf('code', operator, value), {
-        fields: [{ name: 'code', label: 'Code', type: 'text' }],
-      });
+    const codes = (tree: FilterExpression) =>
+      filterRows(rows, tree, { fields: [{ name: 'code', label: 'Code', type }] }).map(
+        (r) => r.code
+      );
+    const not = (child: FilterExpression): FilterExpression => ({
+      type: 'and',
+      not: true,
+      children: [child],
+    });
+    const january = leaf('code', 'equals', '2026-01-15');
 
-    expect(codes('before', '2026-02-01')).toEqual([]);
-    expect(codes('after', '2026-02-01')).toEqual([]);
-    expect(codes('between', ['2026-01-01', '2026-12-31'])).toEqual([]);
+    for (const check of [
+      leaf('code', 'before', '2026-02-01'),
+      leaf('code', 'after', '2026-02-01'),
+      leaf('code', 'between', ['2026-01-01', '2026-12-31']),
+      leaf('code', 'between', ['09:00', '17:00']),
+    ]) {
+      expect(codes(check)).toEqual(['2026-01-15', '2026-03-01']);
+      expect(codes(and(january, not(check)))).toEqual(['2026-01-15']);
+      expect(codes({ type: 'or', children: [january, not(check)] })).toEqual(['2026-01-15']);
+    }
+  });
+
+  it('keeps a between of numbers on a text field', () => {
+    const rows = [{ code: '5' }, { code: '50' }];
+    const fields: FieldDef[] = [{ name: 'code', label: 'Code', type: 'text' }];
+    expect(filterRows(rows, leaf('code', 'between', [1, 10]), { fields })).toEqual([{ code: '5' }]);
   });
 
   it('still compares times of day on date fields', () => {
