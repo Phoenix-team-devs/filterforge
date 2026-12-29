@@ -103,10 +103,10 @@ more rows or fewer.
 - **A date and time** is `YYYY-MM-DDTHH:mm`, with optional seconds, and an optional `Z` or offset such as
   `+03:30`, up to 14 hours. Without an offset it is local time.
 - On a text or select field, `before`, `after` and a `between` of dates match nothing: text is not a date.
-- **A time of day** is `HH:mm` or `HH:mm:ss`, in 24-hour form. On a text or select field, `equals` and `not-equals`
-  compare such a value, and a date-shaped one, as text. In `@filterforge/core`, `filterRows` and `createPredicate`
-  do this for fields declared as `text` or `select`; with `evaluateFilterExpression`, set `isText: true` for the
-  field in `columnContext`.
+- **A time of day** is `HH:mm` or `HH:mm:ss`, in 24-hour form. Only a date field reads an `equals` or `not-equals` value as
+  a date or time; on any other field such a value, and a date-shaped one, is text. In `@filterforge/core`,
+  `filterRows` and `createPredicate` do this from the declared field types; with `evaluateFilterExpression`, set
+  `isDate: false` (or `isText: true` for a text field) for the field in `columnContext`.
 - A date or time stands for all of what is written: `2026-01-15` is the whole day, `09:15` is 09:15:00 to
   09:15:59, and `09:15:30` is that whole second. So `equals` with `09:15` matches 09:15:30, `after` with `09:15`
   starts at 09:16, and `between` with `17:00` as its later end includes 17:00:30.

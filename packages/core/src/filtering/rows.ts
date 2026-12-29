@@ -38,8 +38,8 @@ export interface RowFilterOptions {
  * timestamp or an ISO string. A value with a time matches the whole minute or second it names. Text
  * operators such as `starts-with` do not exist for dates, so on a `'date'` field they are ignored too.
  *
- * On a `'text'` or `'select'` field, `equals` and `not-equals` compare a value such as `09:15` as text,
- * not as a time.
+ * Only on a `'date'` field are `equals` and `not-equals` values read as dates or times. On any other
+ * field a value such as `09:15` is compared as text.
  *
  * On a `'boolean'` field, a `NaN` cell and text with only spaces count as empty.
  */
@@ -48,12 +48,16 @@ export function createPredicate<Row extends object>(
   { fields }: RowFilterOptions
 ): (row: Row) => boolean {
   const dateFields = new Set(fields.filter((f) => f.type === 'date').map((f) => f.name));
-  // What the operators need to know about a field: in a text field a value shaped like a time is
-  // text, and in a yes/no field text with only spaces is empty.
+  // What the operators need to know about a field: only a date field reads a value as a date or time,
+  // and in a yes/no field text with only spaces is empty.
   const columnContext = new Map<string, ColumnFilterContext>(
     fields.map((f) => [
       f.name,
-      { isText: f.type === 'text' || f.type === 'select', isBoolean: f.type === 'boolean' },
+      {
+        isText: f.type === 'text' || f.type === 'select',
+        isBoolean: f.type === 'boolean',
+        isDate: f.type === 'date',
+      },
     ])
   );
   /** Returns `null` for a node with nothing to test. */
@@ -63,6 +67,8 @@ export function createPredicate<Row extends object>(
       return children.length > 0 ? { ...node, children: children as FilterExpression[] } : null;
     }
     if (!isFilterActive(node)) return null;
+    // A field that is not declared is not a date field.
+    if (!columnContext.has(node.field)) columnContext.set(node.field, { isDate: false });
     return dateFields.has(node.field) && TEXT_OPERATORS.has(node.operator) ? null : node;
   };
 

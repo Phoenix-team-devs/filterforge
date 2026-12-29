@@ -291,3 +291,26 @@ describe('filterRows: a broken value is no value for text operators', () => {
     expect(count(operator, value)).toBe(2);
   });
 });
+
+describe('filterRows: only a date field reads equals values as times', () => {
+  const rows = [{ v: '09:15:00' }, { v: '09:15' }];
+  const match = (field: string, type: FieldDef['type'] | null) =>
+    filterRows(
+      rows.map((r) => ({ [field]: r.v })),
+      leaf(field, 'equals', '09:15'),
+      {
+        fields: type ? [{ name: field, label: field, type }] : [],
+      }
+    ).length;
+
+  it.each(['text', 'select', 'number', 'boolean', null] as const)(
+    'compares as text: %s',
+    (type) => {
+      expect(match('v', type)).toBe(1);
+    }
+  );
+
+  it('compares as a time on a date field', () => {
+    expect(match('v', 'date')).toBe(2);
+  });
+});

@@ -367,7 +367,7 @@ const equalsOp: OperatorDefinition = {
     if (leafValue instanceof Date) return Number.isNaN(leafValue.getTime());
     return emptyForText(leafValue);
   },
-  applies: (cellValue, leafValue, { caseSensitive, isText, ...options }) => {
+  applies: (cellValue, leafValue, { caseSensitive, isText, isDate, ...options }) => {
     // Boolean dispatch.
     if (typeof leafValue === 'boolean') {
       if (cellValue == null) return false;
@@ -402,9 +402,9 @@ const equalsOp: OperatorDefinition = {
     }
     // Text dispatch (string or null).
     const lvStr = leafValue == null ? '' : String(leafValue);
-    // A text field is text, whatever is written in it. When either side is not a date or time
-    // (`'90:00'`), the text comparison below decides.
-    if (!isText) {
+    // Only a date field holds dates and times. Any other field compares what is written, as does a
+    // value that is not a date or time (`'90:00'`). `isDate` is unset when the field type is unknown.
+    if (!isText && isDate !== false) {
       const range = readDateRange(lvStr, options);
       const side = range ? compareToRange(cellValue, range) : Number.NaN;
       if (!Number.isNaN(side)) return side === 0;
