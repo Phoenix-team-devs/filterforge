@@ -357,3 +357,21 @@ describe.each(['America/New_York', 'Europe/Istanbul', 'Asia/Tokyo'])(
     });
   }
 );
+
+describe('number checks on a date field', () => {
+  const rows = [{ v: '2026-01-15' }, { v: new Date(2026, 2, 1) }];
+  const count = (tree: FilterExpression) =>
+    filterRows(rows, tree, { fields: [{ name: 'v', label: 'V', type: 'date' }] }).length;
+
+  it.each([
+    ['gt', 5],
+    ['gte', 5],
+    ['lt', 5],
+    ['lte', 5],
+    ['between', [1, 10]],
+  ])('skips %s, also inside not', (operator, value) => {
+    const check = leaf('v', operator, value);
+    expect(count(check)).toBe(2);
+    expect(count({ type: 'and', not: true, children: [check] })).toBe(2);
+  });
+});

@@ -114,8 +114,8 @@ export interface ValidateFilterOptions {
 
 /**
  * Checks a parsed JSON filter and returns the filter tree, ready to evaluate. With `fields`, it also
- * refuses a date that does not exist in `equals` and `not-equals` on a date field, a text operator on a
- * date field, and `before`, `after` or a `between` of dates on a text or select field.
+ * refuses a date that does not exist in `equals` and `not-equals` on a date field, a text operator or a
+ * number check on a date field, and `before`, `after` or a `between` of dates on a text or select field.
  *
  * Accepts a bare tree or the envelope `{ version: 1, filter }`. In the returned tree the old
  * `columnId` is renamed to `field`, and a number given to `starts-with` becomes a string. Operators

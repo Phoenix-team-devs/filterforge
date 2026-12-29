@@ -246,12 +246,19 @@ function isNumberEnd(end: unknown): boolean {
 /** Dates have no text operators. */
 const TEXT_OPERATORS = new Set<string>(['contains', 'not-contains', 'starts-with', 'ends-with']);
 
+/** Nor number comparisons. */
+const NUMBER_OPERATORS = new Set<string>(['gt', 'gte', 'lt', 'lte']);
+
 /**
- * Whether a condition does not fit the type of its field: a text operator on a date field, or a date
- * or time check on a text or select field. A `between` of numbers is not a date check.
+ * Whether a condition does not fit the type of its field: a text operator or a number check on a date
+ * field, or a date or time check on a text or select field. A `between` of numbers is a number check.
  */
 export function misfitsField(type: FieldType, operator: string, value: unknown): boolean {
-  if (type === 'date') return TEXT_OPERATORS.has(operator);
+  if (type === 'date') {
+    if (operator === 'between')
+      return Array.isArray(value) && value.every((v) => typeof v === 'number');
+    return TEXT_OPERATORS.has(operator) || NUMBER_OPERATORS.has(operator);
+  }
   if (type !== 'text' && type !== 'select') return false;
   if (operator === 'before' || operator === 'after') return true;
   return operator === 'between' && Array.isArray(value) && !value.every(isNumberEnd);

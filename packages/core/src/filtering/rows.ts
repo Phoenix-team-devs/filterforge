@@ -38,8 +38,9 @@ export interface RowFilterOptions {
  * filter value matches the calendar day in the local time zone, whether the row holds a `Date`, a
  * timestamp or an ISO string. A value with a time matches the whole minute or second it names.
  *
- * A condition that does not fit its field is ignored too: a text operator such as `starts-with` on a
- * `'date'` field, or `before`, `after` and a `between` of dates on a `'text'` or `'select'` field.
+ * A condition that does not fit its field is ignored too: a text operator such as `starts-with`, a number
+ * check such as `gt` or a `between` of numbers on a `'date'` field, or `before`, `after` and a `between` of
+ * dates on a `'text'` or `'select'` field.
  *
  * Only on a `'date'` field are `equals` and `not-equals` values read as dates or times. On any other
  * field a value such as `09:15` is compared as text.

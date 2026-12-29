@@ -312,6 +312,11 @@ describe('validateFilter: an operator that does not fit its field', () => {
     ['name', 'between', ['2026-01-15', '2026-01-16'], 'text'],
     ['joined', 'contains', '2026', 'date'],
     ['joined', 'starts-with', '2026', 'date'],
+    ['joined', 'gt', 5, 'date'],
+    ['joined', 'gte', 5, 'date'],
+    ['joined', 'lt', 5, 'date'],
+    ['joined', 'lte', 5, 'date'],
+    ['joined', 'between', [1, 10], 'date'],
   ])('refuses %s %s', (field, operator, value, type) => {
     expect(check(field, operator, value)).toEqual([
       { path: '/operator', message: `"${operator}" does not fit a ${type} field.` },
