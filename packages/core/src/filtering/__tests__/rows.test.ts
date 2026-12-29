@@ -243,3 +243,26 @@ it('createPredicate tests one row and leaves empty dates out', () => {
   expect(test(people[0])).toBe(true);
   expect(test({ ...people[0], joined: null })).toBe(false);
 });
+
+describe('filterRows: empty cells in a yes/no field', () => {
+  const rows = [
+    { name: 'nan', active: NaN },
+    { name: 'blank', active: '  ' },
+    { name: 'yes', active: true },
+    { name: 'no', active: 0 },
+  ];
+  const match = (operator: string, value: unknown = null) =>
+    filterRows(rows, leaf('active', operator, value), { fields }).map((r) => r.name);
+
+  it('counts NaN and blank text as empty', () => {
+    expect(match('is-empty')).toEqual(['nan', 'blank']);
+    expect(match('is-not-empty')).toEqual(['yes', 'no']);
+    expect(match('equals', true)).toEqual(['yes']);
+    expect(match('equals', false)).toEqual(['no']);
+  });
+
+  it('keeps text with only spaces as a value in other fields', () => {
+    const tree = leaf('name', 'is-empty', null);
+    expect(filterRows([{ name: '  ' }], tree, { fields })).toEqual([]);
+  });
+});

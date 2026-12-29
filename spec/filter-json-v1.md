@@ -77,6 +77,11 @@ format does not know the type of a field, so a text operator there is still a va
 
 To find empty values use `is-empty`, not `equals` with an empty string.
 
+On a yes/no field, `NaN` and text with only spaces are empty values: `is-empty` matches them, and `equals true`
+and `equals false` do not. On other fields, text with only spaces is not empty. In `@filterforge/core`,
+`filterRows` and `createPredicate` do this for fields declared as `boolean`; with `evaluateFilterExpression`, set
+`isBoolean: true` for the field in `columnContext`.
+
 A row without a value never matches `equals`, `contains`, `gt` and the like, so it does match `not-equals`,
 `not-contains` and a group with `not: true`. SQL leaves such rows out unless the query says otherwise.
 

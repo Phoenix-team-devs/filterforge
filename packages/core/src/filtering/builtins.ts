@@ -369,6 +369,7 @@ const equalsOp: OperatorDefinition = {
       // Coerce common boolean string forms.
       if (typeof cellValue === 'boolean') return cellValue === leafValue;
       if (typeof cellValue === 'number') {
+        if (Number.isNaN(cellValue)) return false;
         return (cellValue !== 0) === leafValue;
       }
       if (typeof cellValue === 'string') {
@@ -575,9 +576,10 @@ const afterOp: OperatorDefinition = {
 /* Universal empty-axis operators                                      */
 /* ------------------------------------------------------------------ */
 
-function cellIsEmpty(cellValue: unknown): boolean {
+/** Text with only spaces is a value, except in a yes/no field. */
+function cellIsEmpty(cellValue: unknown, isBoolean?: boolean): boolean {
   if (cellValue == null) return true;
-  if (typeof cellValue === 'string') return cellValue.length === 0;
+  if (typeof cellValue === 'string') return (isBoolean ? cellValue.trim() : cellValue) === '';
   if (typeof cellValue === 'number') return Number.isNaN(cellValue);
   if (cellValue instanceof Date) return Number.isNaN(cellValue.getTime());
   return false;
@@ -591,7 +593,7 @@ const isEmptyOp: OperatorDefinition = {
   caseSensitive: false,
   ignoresValue: true,
   isValueEmpty: alwaysActive,
-  applies: (cellValue) => cellIsEmpty(cellValue),
+  applies: (cellValue, _leafValue, { isBoolean }) => cellIsEmpty(cellValue, isBoolean),
 };
 
 const isNotEmptyOp: OperatorDefinition = {
@@ -602,7 +604,7 @@ const isNotEmptyOp: OperatorDefinition = {
   caseSensitive: false,
   ignoresValue: true,
   isValueEmpty: alwaysActive,
-  applies: (cellValue) => !cellIsEmpty(cellValue),
+  applies: (cellValue, _leafValue, { isBoolean }) => !cellIsEmpty(cellValue, isBoolean),
 };
 
 /* ------------------------------------------------------------------ */
