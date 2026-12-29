@@ -41,7 +41,7 @@ export interface RowFilterOptions {
  * On a `'text'` or `'select'` field, `equals` and `not-equals` compare a value such as `09:15` as text,
  * not as a time.
  *
- * On a `'boolean'` field, a `NaN` cell and text with only whitespace count as empty.
+ * On a `'number'`, `'date'` or `'boolean'` field, text with only whitespace counts as empty.
  */
 export function createPredicate<Row extends object>(
   tree: FilterExpression,
@@ -49,12 +49,12 @@ export function createPredicate<Row extends object>(
 ): (row: Row) => boolean {
   const dateFields = new Set(fields.filter((f) => f.type === 'date').map((f) => f.name));
   // What the operators need to know about a field: in a text field a value shaped like a time is
-  // text, and in a yes/no field text with only whitespace is empty.
+  // text, and in a number, date or yes/no field text with only whitespace is empty.
   const columnContext = new Map<string, ColumnFilterContext>(
-    fields.map((f) => [
-      f.name,
-      { isText: f.type === 'text' || f.type === 'select', isBoolean: f.type === 'boolean' },
-    ])
+    fields.map((f) => {
+      const isText = f.type === 'text' || f.type === 'select';
+      return [f.name, { isText, blankIsEmpty: !isText }];
+    })
   );
   /** Returns `null` for a node with nothing to test. */
   const prepare = (node: FilterExpression): FilterExpression | null => {
