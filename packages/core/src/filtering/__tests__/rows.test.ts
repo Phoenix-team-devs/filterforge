@@ -314,3 +314,27 @@ describe('filterRows: only a date field reads equals values as times', () => {
     expect(match('v', 'date')).toBe(2);
   });
 });
+
+describe.each(['America/New_York', 'Europe/Istanbul', 'Asia/Tokyo'])(
+  'filterRows: a date-only cell is local midnight in %s',
+  (zone) => {
+    const original = process.env.TZ;
+    beforeAll(() => {
+      process.env.TZ = zone;
+    });
+    afterAll(() => {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    });
+
+    const count = (operator: string, value: string) =>
+      filterRows([{ joined: '2026-01-15' }], leaf('joined', operator, value), { fields }).length;
+
+    it('compares it with a date and time', () => {
+      expect(count('equals', '2026-01-15T00:00')).toBe(1);
+      expect(count('after', '2026-01-15T02:00')).toBe(0);
+      expect(count('before', '2026-01-15T00:00')).toBe(0);
+      expect(count('before', '2026-01-15T02:00')).toBe(1);
+    });
+  }
+);
