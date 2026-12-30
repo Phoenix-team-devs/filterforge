@@ -438,3 +438,52 @@ describe('number checks on a date field', () => {
     expect(count({ type: 'and', not: true, children: [check] })).toBe(2);
   });
 });
+
+describe('a field named like a built-in property', () => {
+  const builtins = Object.getOwnPropertyNames(Object.prototype);
+  class Plain {
+    a = 1;
+  }
+  const rowsWithout: [string, object][] = [
+    ['a plain object', { a: 1 }],
+    ['an object without a prototype', Object.assign(Object.create(null), { a: 1 })],
+    ['a class instance', new Plain()],
+  ];
+
+  it.each(rowsWithout)('has no value on %s', (_, row) => {
+    for (const name of builtins) {
+      const matches = (operator: string, value: unknown) =>
+        createPredicate(leaf(name, operator, value), { fields: [] })(row);
+      expect([name, matches('is-empty', null)]).toEqual([name, true]);
+      expect([name, matches('is-not-empty', null)]).toEqual([name, false]);
+      expect([name, matches('contains', 'o')]).toEqual([name, false]);
+    }
+  });
+
+  it('is read when the row has it', () => {
+    // `JSON.parse` makes `__proto__` an own property, like any other key.
+    const row = JSON.parse('{"constructor": "Ada", "toString": "Bob", "__proto__": "Cem"}');
+    for (const [name, value] of [
+      ['constructor', 'Ada'],
+      ['toString', 'Bob'],
+      ['__proto__', 'Cem'],
+    ]) {
+      expect(createPredicate(leaf(name, 'equals', value), { fields: [] })(row)).toBe(true);
+    }
+  });
+
+  it('still reads a getter of a class and of its parent class', () => {
+    class Base {
+      get first() {
+        return 'Ada';
+      }
+    }
+    class Child extends Base {
+      get last() {
+        return 'Lovelace';
+      }
+    }
+    const tree = and(leaf('first', 'equals', 'Ada'), leaf('last', 'equals', 'Lovelace'));
+    expect(createPredicate(tree, { fields: [] })(new Child())).toBe(true);
+  });
+});
