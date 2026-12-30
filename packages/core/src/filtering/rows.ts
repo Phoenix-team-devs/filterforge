@@ -29,6 +29,11 @@ export interface FieldDef {
 
 export interface RowFilterOptions {
   fields: readonly FieldDef[];
+  /**
+   * `false` (default): `equals` and `not-equals` convert between types, so the text `'007'` equals the
+   * number `7`. `true`: no converting between types; date text still matches a `Date` cell on a date field.
+   */
+  strictMatching?: boolean;
 }
 
 /**
@@ -37,6 +42,7 @@ export interface RowFilterOptions {
  * Conditions without a value yet and empty groups are ignored. On a `'date'` field, a `YYYY-MM-DD`
  * filter value matches the calendar day in the local time zone, whether the row holds a `Date`, a
  * timestamp or an ISO string. A value with a time matches the whole minute or second it names.
+ * With `strictMatching`, `equals` and `not-equals` read only a `Date` cell as a date.
  *
  * A condition that does not fit its field is ignored too: a text operator such as `starts-with`, a number
  * check such as `gt` or a `between` of numbers on a `'date'` field, or `before`, `after` and a `between` of
@@ -49,7 +55,7 @@ export interface RowFilterOptions {
  */
 export function createPredicate<Row extends object>(
   tree: FilterExpression,
-  { fields }: RowFilterOptions
+  { fields, strictMatching }: RowFilterOptions
 ): (row: Row) => boolean {
   const types = new Map(fields.map((f) => [f.name, f.type]));
   // What the operators need to know about a field: only a date field reads a value as a date or time,
@@ -77,7 +83,7 @@ export function createPredicate<Row extends object>(
   if (prepared === null) return () => true;
   return (row) => {
     const getValue = (field: string) => (row as Record<string, unknown>)[field];
-    return evaluateFilterExpression(prepared, row, getValue, { columnContext });
+    return evaluateFilterExpression(prepared, row, getValue, { columnContext, strictMatching });
   };
 }
 

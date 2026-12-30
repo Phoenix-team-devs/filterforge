@@ -95,6 +95,23 @@ does not know the operator. `filterRows` and `createPredicate` in `@filterforge/
 server should refuse the document instead, because skipping a condition changes which rows match: it can return
 more rows or fewer.
 
+#### Converting and strict matching
+
+`equals` and `not-equals` have two modes. The mode is chosen by the program that filters, not by the document. In
+`@filterforge/core`, pass `strictMatching` to `filterRows`, `createPredicate` or `evaluateFilterExpression`. The
+default is `false`.
+
+| Value | Converting (default) also matches | Strict matches only |
+| --- | --- | --- |
+| number | text that reads as the number (`"007"`, `" 7 "`, `"0x7"`, `"7e0"` for `7`); `true` for `1`, `false` for `0`; a date for its milliseconds | a number |
+| `true`, `false` | a number (`0` is `false`, any other is `true`); the text `true`, `1`, `yes`, `false`, `0`, `no` in any case | `true` or `false` |
+| date, date and time, time of day (on a date field) | a date, a timestamp number or ISO text of that day, minute or second | a date value of the language (`Date` in JavaScript) of that day, minute or second; text written the same way as a text value |
+| other text | another kind of value written the same way (`7` for `"7"`) | text |
+
+A filter document writes a date as text, so in strict mode that text still stands for a date when the row holds a
+`Date`. A row that holds text is compared as written: `"09:15:00"` does not equal `"09:15"`. Other operators are
+not affected.
+
 ### Values
 
 - **Numbers** are JSON numbers: `10`, not `"10"`.

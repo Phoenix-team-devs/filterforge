@@ -28,6 +28,8 @@ export interface EvaluateFilterExpressionOptions {
    * the behavior before format-aware coercion.
    */
   columnContext?: ReadonlyMap<string, ColumnFilterContext>;
+  /** `true`: `equals` and `not-equals` do not convert between types. Default `false`. */
+  strictMatching?: boolean;
 }
 
 /**
@@ -107,6 +109,7 @@ function evalLeaf(
     isText: ctx?.isText,
     blankIsEmpty: ctx?.blankIsEmpty,
     isDate: ctx?.isDate,
+    strictMatching: options?.strictMatching,
   });
 }
 
