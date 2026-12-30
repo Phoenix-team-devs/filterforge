@@ -98,8 +98,8 @@ more rows or fewer.
 ### Values
 
 - **Numbers** are JSON numbers: `10`, not `"10"`.
-- **Dates** are ISO-8601 strings. Write a date without a time as `YYYY-MM-DD`. It means that calendar day
-  wherever it is read, so a saved filter does not move to another day in another time zone.
+- **Dates** are ISO-8601 strings. Write a date without a time as `YYYY-MM-DD`. In a filter and in a row
+  alike it means that calendar day wherever it is read, from local midnight, so a saved filter does not move to another day in another time zone.
 - **A date and time** is `YYYY-MM-DDTHH:mm`, with optional seconds, and an optional `Z` or offset such as
   `+03:30`, up to 14 hours. Without an offset it is local time.
 - On a text or select field, `before`, `after` and a `between` of dates match nothing: text is not a date.
