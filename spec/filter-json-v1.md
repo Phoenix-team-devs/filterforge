@@ -82,6 +82,8 @@ them. On text and select fields, text with only whitespace is not empty. In `@fi
 `createPredicate` go by the declared type of the field; with `evaluateFilterExpression`, set `blankIsEmpty: true`
 for the field in `columnContext`.
 
+`NaN` and an invalid date are not values: text searches do not find them as text.
+
 A row without a value never matches `equals`, `contains`, `gt` and the like, so it does match `not-equals`,
 `not-contains` and a group with `not: true`. SQL leaves such rows out unless the query says otherwise.
 
