@@ -10,5 +10,5 @@
 - Only date fields read an `equals` or `not-equals` value as a date or time; other fields compare `09:15` or `2026-01-15` as text. With `evaluateFilterExpression`, set `isDate: false` or `isText: true` for the field in `columnContext`.
 - `strictMatching: true` stops `equals` and `not-equals` from converting between types: the text `007` no longer equals the number `7`. The default, `false`, converts.
 - A `NaN` or invalid date cell has no value for text operators: `contains "a"` does not find it.
-- On yes/no fields, `NaN` and text with only spaces count as empty. With `evaluateFilterExpression`, set `isBoolean: true` for the field in `columnContext`.
+- On number, date and yes/no fields, `NaN` and text with only whitespace count as empty. With `evaluateFilterExpression`, set `blankIsEmpty: true` for the field in `columnContext`.
 - `validateFilter` lists the problems in a saved filter and accepts the old `columnId`; give it your fields and it also reports a date that does not exist, such as `2026-02-30`. The JSON format, version 1, is in the repository's `spec/` folder with a JSON Schema and examples.
