@@ -297,3 +297,39 @@ it('refuses a date that does not exist only on a date field', () => {
   expect(validateFilter(equals('code'), { fields }).ok).toBe(true);
   expect(validateFilter(equals('joined')).ok).toBe(true);
 });
+
+describe('validateFilter: an operator that does not fit its field', () => {
+  const fields = [
+    { name: 'name', type: 'text' },
+    { name: 'joined', type: 'date' },
+  ] as const;
+  const check = (field: string, operator: string, value: unknown) =>
+    validateFilter({ type: 'filter', field, operator, value }, { fields }).errors;
+
+  it.each([
+    ['name', 'before', '2026-01-15', 'text'],
+    ['name', 'after', '09:15', 'text'],
+    ['name', 'between', ['2026-01-15', '2026-01-16'], 'text'],
+    ['joined', 'contains', '2026', 'date'],
+    ['joined', 'starts-with', '2026', 'date'],
+    ['joined', 'gt', 5, 'date'],
+    ['joined', 'gte', 5, 'date'],
+    ['joined', 'lt', 5, 'date'],
+    ['joined', 'lte', 5, 'date'],
+    ['joined', 'between', [1, 10], 'date'],
+  ])('refuses %s %s', (field, operator, value, type) => {
+    expect(check(field, operator, value)).toEqual([
+      { path: '/operator', message: `"${operator}" does not fit a ${type} field.` },
+    ]);
+  });
+
+  it('accepts a between of numbers on a text field and date checks on a date field', () => {
+    expect(check('name', 'between', [1, 10])).toEqual([]);
+    expect(check('joined', 'before', '2026-01-15')).toEqual([]);
+  });
+
+  it('accepts them without the field types', () => {
+    const json = { type: 'filter', field: 'name', operator: 'before', value: '2026-01-15' };
+    expect(validateFilter(json).ok).toBe(true);
+  });
+});

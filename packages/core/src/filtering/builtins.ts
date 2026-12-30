@@ -10,6 +10,7 @@
  * evaluation time.
  */
 import type { FilterLeafValue, OperatorDefinition } from './types';
+import type { FieldType } from './rows';
 import { defineOperator, getOperatorDefinition } from './operatorRegistry';
 import { isoWithLatinDigits, parseDateText, parseTypedDateTime } from './typedDateParser';
 
@@ -233,6 +234,34 @@ function emptyForNumber(v: FilterLeafValue): boolean {
   if (typeof v === 'number') return Number.isNaN(v);
   if (typeof v === 'string') return v.trim() === '';
   return false;
+}
+
+/** Whether one end of a `between` is a number. A `Date` or an ISO date is not. */
+function isNumberEnd(end: unknown): boolean {
+  if (end instanceof Date) return false;
+  if (typeof end === 'string' && /^\d{4}-\d{2}-\d{2}/.test(end)) return false;
+  return !Number.isNaN(toComparableNumber(end));
+}
+
+/** Dates have no text operators. */
+const TEXT_OPERATORS = new Set<string>(['contains', 'not-contains', 'starts-with', 'ends-with']);
+
+/** Nor number comparisons. */
+const NUMBER_OPERATORS = new Set<string>(['gt', 'gte', 'lt', 'lte']);
+
+/**
+ * Whether a condition does not fit the type of its field: a text operator or a number check on a date
+ * field, or a date or time check on a text or select field. A `between` of numbers is a number check.
+ */
+export function misfitsField(type: FieldType, operator: string, value: unknown): boolean {
+  if (type === 'date') {
+    if (operator === 'between')
+      return Array.isArray(value) && value.every((v) => typeof v === 'number');
+    return TEXT_OPERATORS.has(operator) || NUMBER_OPERATORS.has(operator);
+  }
+  if (type !== 'text' && type !== 'select') return false;
+  if (operator === 'before' || operator === 'after') return true;
+  return operator === 'between' && Array.isArray(value) && !value.every(isNumberEnd);
 }
 
 /** A range is empty until both ends have a value. */
@@ -509,18 +538,9 @@ const betweenOp: OperatorDefinition = {
     const datesOnly =
       typeof rawA === 'string' && typeof rawB === 'string' && typedFormatOf(options) !== null;
     // Try numeric pair first; if both convert cleanly, use numeric semantics.
-    const nA = toComparableNumber(rawA);
-    const nB = toComparableNumber(rawB);
-    if (
-      !datesOnly &&
-      !Number.isNaN(nA) &&
-      !Number.isNaN(nB) &&
-      // Prefer date interpretation when raw values are Date instances or ISO strings.
-      !(rawA instanceof Date) &&
-      !(rawB instanceof Date) &&
-      !(typeof rawA === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rawA)) &&
-      !(typeof rawB === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rawB))
-    ) {
+    if (!datesOnly && isNumberEnd(rawA) && isNumberEnd(rawB)) {
+      const nA = toComparableNumber(rawA);
+      const nB = toComparableNumber(rawB);
       const cell = toComparableNumber(cellValue);
       if (Number.isNaN(cell)) return false;
       const lo = Math.min(nA, nB);

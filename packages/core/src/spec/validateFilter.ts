@@ -4,6 +4,7 @@
  */
 import type { FieldDef } from '../filtering/rows';
 import type { FilterExpression, FilterLeafValue } from '../filtering/types';
+import { misfitsField } from '../filtering/builtins';
 
 export const FILTER_SPEC_VERSION = 1;
 
@@ -112,8 +113,9 @@ export interface ValidateFilterOptions {
 }
 
 /**
- * Checks a parsed JSON filter and returns the filter tree, ready to evaluate. With `fields`, a date
- * that does not exist is also refused in `equals` and `not-equals` on a date field.
+ * Checks a parsed JSON filter and returns the filter tree, ready to evaluate. With `fields`, it also
+ * refuses a date that does not exist in `equals` and `not-equals` on a date field, a text operator or a
+ * number check on a date field, and `before`, `after` or a `between` of dates on a text or select field.
  *
  * Accepts a bare tree or the envelope `{ version: 1, filter }`. In the returned tree the old
  * `columnId` is renamed to `field`, and a number given to `starts-with` becomes a string. Operators
@@ -124,7 +126,7 @@ export function validateFilter(
   json: unknown,
   { fields = [] }: ValidateFilterOptions = {}
 ): FilterValidationResult {
-  const dateFields = new Set<unknown>(fields.filter((f) => f.type === 'date').map((f) => f.name));
+  const types = new Map<unknown, FieldDef['type']>(fields.map((f) => [f.name, f.type]));
   const errors: FilterValidationError[] = [];
   const fail = (path: string, message: string): null => {
     errors.push({ path, message });
@@ -181,6 +183,7 @@ export function validateFilter(
     }
 
     const { operator, value } = node;
+    const type = types.get(field);
     let rule = CUSTOM;
     if (typeof operator !== 'string' || operator === '') {
       fail(`${path}/operator`, '"operator" must be a non-empty string.');
@@ -190,9 +193,11 @@ export function validateFilter(
         fail(`${path}/value`, '"value" is missing.');
       } else if (!rule.check(value)) {
         fail(`${path}/value`, `"${operator}" needs ${rule.expected}.`);
+      } else if (type && misfitsField(type, operator, value)) {
+        fail(`${path}/operator`, `"${operator}" does not fit a ${type} field.`);
       } else if (
         rule === EQUALITY &&
-        dateFields.has(field) &&
+        type === 'date' &&
         isString(value) &&
         !isTextOrRealDate(value)
       ) {
