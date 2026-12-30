@@ -15,14 +15,14 @@ export interface ColumnFilterContext {
   defaultLocale?: string;
   /** `true` when the field holds text, so a value such as `09:15` is not read as a time. */
   isText?: boolean;
-  /** `true` for a yes/no field, where text with only spaces counts as empty. */
-  isBoolean?: boolean;
+  /** `true` for a number, date or yes/no field, where text with only whitespace counts as empty. */
+  blankIsEmpty?: boolean;
 }
 
 export interface EvaluateFilterExpressionOptions {
   /**
    * Context per field name. When omitted, operators receive
-   * `columnFormat`, `defaultLocale`, `isText` and `isBoolean` as `undefined` — equivalent to
+   * `columnFormat`, `defaultLocale`, `isText` and `blankIsEmpty` as `undefined` — equivalent to
    * the behavior before format-aware coercion.
    */
   columnContext?: ReadonlyMap<string, ColumnFilterContext>;
@@ -103,7 +103,7 @@ function evalLeaf(
     columnFormat: ctx?.columnFormat,
     defaultLocale: ctx?.defaultLocale,
     isText: ctx?.isText,
-    isBoolean: ctx?.isBoolean,
+    blankIsEmpty: ctx?.blankIsEmpty,
   });
 }
 

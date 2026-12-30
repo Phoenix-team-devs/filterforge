@@ -9,5 +9,5 @@
 - Dates and times match at the precision written: `2026-01-15` is that whole day in the user's time zone (also with `evaluateFilterExpression`), `09:15` the whole minute, and `between` includes both ends, so filters moved from GridForge can show different rows. Text operators such as `starts-with` are ignored on date fields, and `evaluateFilterExpression` also reads dates as the field's format shows them.
 - Text and select fields compare values such as `09:15` or `2026-01-15` as text with `equals` and `not-equals`. With `evaluateFilterExpression`, set `isText: true` for the field in `columnContext`.
 - A `NaN` or invalid date cell has no value for text operators: `contains "a"` does not find it.
-- On yes/no fields, `NaN` and text with only spaces count as empty. With `evaluateFilterExpression`, set `isBoolean: true` for the field in `columnContext`.
+- On number, date and yes/no fields, `NaN` and text with only whitespace count as empty. With `evaluateFilterExpression`, set `blankIsEmpty: true` for the field in `columnContext`.
 - `validateFilter` lists the problems in a saved filter and accepts the old `columnId`; give it your fields and it also reports a date that does not exist, such as `2026-02-30`. The JSON format, version 1, is in the repository's `spec/` folder with a JSON Schema and examples.
