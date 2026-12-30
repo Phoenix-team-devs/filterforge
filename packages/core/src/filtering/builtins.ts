@@ -610,10 +610,10 @@ const afterOp: OperatorDefinition = {
 /* Universal empty-axis operators                                      */
 /* ------------------------------------------------------------------ */
 
-/** Text with only spaces is a value, except in a yes/no field. */
-function cellIsEmpty(cellValue: unknown, isBoolean?: boolean): boolean {
+/** Text with only whitespace is a value, unless the field says it is empty. */
+function cellIsEmpty(cellValue: unknown, blankIsEmpty?: boolean): boolean {
   if (cellValue == null) return true;
-  if (typeof cellValue === 'string') return (isBoolean ? cellValue.trim() : cellValue) === '';
+  if (typeof cellValue === 'string') return (blankIsEmpty ? cellValue.trim() : cellValue) === '';
   if (typeof cellValue === 'number') return Number.isNaN(cellValue);
   if (cellValue instanceof Date) return Number.isNaN(cellValue.getTime());
   return false;
@@ -627,7 +627,7 @@ const isEmptyOp: OperatorDefinition = {
   caseSensitive: false,
   ignoresValue: true,
   isValueEmpty: alwaysActive,
-  applies: (cellValue, _leafValue, { isBoolean }) => cellIsEmpty(cellValue, isBoolean),
+  applies: (cellValue, _leafValue, { blankIsEmpty }) => cellIsEmpty(cellValue, blankIsEmpty),
 };
 
 const isNotEmptyOp: OperatorDefinition = {
@@ -638,7 +638,7 @@ const isNotEmptyOp: OperatorDefinition = {
   caseSensitive: false,
   ignoresValue: true,
   isValueEmpty: alwaysActive,
-  applies: (cellValue, _leafValue, { isBoolean }) => !cellIsEmpty(cellValue, isBoolean),
+  applies: (cellValue, _leafValue, { blankIsEmpty }) => !cellIsEmpty(cellValue, blankIsEmpty),
 };
 
 /* ------------------------------------------------------------------ */

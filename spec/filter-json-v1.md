@@ -77,10 +77,10 @@ format does not know the type of a field, so a text operator or a number check (
 
 To find empty values use `is-empty`, not `equals` with an empty string.
 
-On a yes/no field, `NaN` and text with only spaces are empty values: `is-empty` matches them, and `equals true`
-and `equals false` do not. On other fields, text with only spaces is not empty. In `@filterforge/core`,
-`filterRows` and `createPredicate` do this for fields declared as `boolean`; with `evaluateFilterExpression`, set
-`isBoolean: true` for the field in `columnContext`.
+On number, date and yes/no fields, `NaN` and text with only whitespace are empty values: `is-empty` matches
+them. On text and select fields, text with only whitespace is not empty. In `@filterforge/core`, `filterRows` and
+`createPredicate` go by the declared type of the field; with `evaluateFilterExpression`, set `blankIsEmpty: true`
+for the field in `columnContext`.
 
 `NaN` and an invalid date are not values: text searches do not find them as text.
 
@@ -88,6 +88,12 @@ A row without a value never matches `equals`, `contains`, `gt` and the like, so 
 `not-contains` and a group with `not: true`. SQL leaves such rows out unless the query says otherwise.
 
 Text is compared without regard to case by the general Unicode rules, not by the rules of one language.
+
+Any other name is a **custom operator**. Its value is a string, a number, `true`, `false`, `null`, or an
+array of two strings, numbers or `null`s. A document with a custom operator is valid even when the reader
+does not know the operator. `filterRows` and `createPredicate` in `@filterforge/core` skip such a condition; a
+server should refuse the document instead, because skipping a condition changes which rows match: it can return
+more rows or fewer.
 
 #### Converting and strict matching
 
@@ -105,12 +111,6 @@ default is `false`.
 A filter document writes a date as text, so in strict mode that text still stands for a date when the row holds a
 `Date`. A row that holds text is compared as written: `"09:15:00"` does not equal `"09:15"`. Other operators are
 not affected.
-
-Any other name is a **custom operator**. Its value is a string, a number, `true`, `false`, `null`, or an
-array of two strings, numbers or `null`s. A document with a custom operator is valid even when the reader
-does not know the operator. `filterRows` and `createPredicate` in `@filterforge/core` skip such a condition; a
-server should refuse the document instead, because skipping a condition changes which rows match: it can return
-more rows or fewer.
 
 ### Values
 

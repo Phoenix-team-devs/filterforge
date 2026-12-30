@@ -163,7 +163,7 @@ export interface OperatorDefinition {
    * `opts` carries the field's display format and the default
    * locale so operators can coerce typed input against that display
    * format (e.g., `equals` and `before` on a date field).
-   * The fields after `caseSensitive`, `isText`, `isBoolean`, `isDate` and `strictMatching` included, are optional — existing operators that destructure only
+   * The fields after `caseSensitive`, `isText`, `blankIsEmpty`, `isDate` and `strictMatching` included, are optional — existing operators that destructure only
    * `caseSensitive` continue to work unchanged; consumer-defined operators
    * may opt into format-aware behavior by reading the new fields directly.
    */
@@ -186,9 +186,9 @@ export interface OperatorDefinition {
       defaultLocale?: string;
       /** `true` when the field holds text, so a value such as `09:15` is not a time. */
       isText?: boolean;
-      /** `true` for a yes/no field, where text with only spaces counts as empty. */
-      isBoolean?: boolean;
-      /** `false` for a field that does not hold dates or times. */
+      /** `true` for a number, date or yes/no field, where text with only whitespace counts as empty. */
+      blankIsEmpty?: boolean;
+      /** `false` when the field does not hold dates or times, so `equals` compares a text value as text. */
       isDate?: boolean;
       /** `true` when a value must not be converted to another type to match. */
       strictMatching?: boolean;
