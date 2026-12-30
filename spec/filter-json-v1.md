@@ -77,10 +77,10 @@ format does not know the type of a field, so a text operator there is still a va
 
 To find empty values use `is-empty`, not `equals` with an empty string.
 
-On a yes/no field, `NaN` and text with only spaces are empty values: `is-empty` matches them, and `equals true`
-and `equals false` do not. On other fields, text with only spaces is not empty. In `@filterforge/core`,
-`filterRows` and `createPredicate` do this for fields declared as `boolean`; with `evaluateFilterExpression`, set
-`isBoolean: true` for the field in `columnContext`.
+On number, date and yes/no fields, `NaN` and text with only whitespace are empty values: `is-empty` matches
+them. On text and select fields, text with only whitespace is not empty. In `@filterforge/core`, `filterRows` and
+`createPredicate` go by the declared type of the field; with `evaluateFilterExpression`, set `blankIsEmpty: true`
+for the field in `columnContext`.
 
 `NaN` and an invalid date are not values: text searches do not find them as text.
 
