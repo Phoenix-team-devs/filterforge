@@ -244,7 +244,7 @@ it('createPredicate tests one row and leaves empty dates out', () => {
   expect(test({ ...people[0], joined: null })).toBe(false);
 });
 
-describe('filterRows: empty cells in a yes/no field', () => {
+describe('filterRows: empty cells', () => {
   const rows = [
     { name: 'nan', active: NaN },
     { name: 'blank', active: '  ' },
@@ -254,16 +254,23 @@ describe('filterRows: empty cells in a yes/no field', () => {
   const match = (operator: string, value: unknown = null) =>
     filterRows(rows, leaf('active', operator, value), { fields }).map((r) => r.name);
 
-  it('counts NaN and blank text as empty', () => {
+  it('counts NaN and blank text as empty on a yes/no field', () => {
     expect(match('is-empty')).toEqual(['nan', 'blank']);
     expect(match('is-not-empty')).toEqual(['yes', 'no']);
     expect(match('equals', true)).toEqual(['yes']);
     expect(match('equals', false)).toEqual(['no']);
   });
 
-  it('keeps text with only spaces as a value in other fields', () => {
-    const tree = leaf('name', 'is-empty', null);
-    expect(filterRows([{ name: '  ' }], tree, { fields })).toEqual([]);
+  it.each(['number', 'date'] as const)('counts blank text as empty on a %s field', (type) => {
+    const only = { fields: [{ name: 'value', label: 'Value', type }] };
+    const blank = [{ value: ' \t' }];
+    expect(filterRows(blank, leaf('value', 'is-empty', null), only)).toEqual(blank);
+    expect(filterRows(blank, leaf('value', 'is-not-empty', null), only)).toEqual([]);
+  });
+
+  it.each(['text', 'select'] as const)('keeps blank text as a value on a %s field', (type) => {
+    const only = { fields: [{ name: 'value', label: 'Value', type }] };
+    expect(filterRows([{ value: '  ' }], leaf('value', 'is-empty', null), only)).toEqual([]);
   });
 });
 
