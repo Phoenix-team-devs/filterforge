@@ -1,11 +1,16 @@
 /**
  * Filtering plain JavaScript objects with a filter tree.
  */
-import { evaluateFilterExpression, isFilterActive, type ColumnFilterContext } from './evaluator';
-import type { FilterExpression, FilterOperator } from './types';
+import {
+  evaluateFilterExpression,
+  isFilterActive,
+  type ColumnFilterContext,
+  type UndeclaredContext,
+} from './evaluator';
+import type { FieldType, FilterExpression, FilterOperator } from './types';
 import { misfitsField } from './builtins';
 
-export type FieldType = 'text' | 'number' | 'date' | 'boolean' | 'select';
+export type { FieldType };
 
 export interface FieldOption {
   value: string | number;
@@ -59,13 +64,9 @@ export function createPredicate<Row extends object>(
   { fields, strictMatching }: RowFilterOptions
 ): (row: Row) => boolean {
   const types = new Map(fields.map((f) => [f.name, f.type]));
-  // What the operators need to know about a field: only a date field reads a value as a date or time,
-  // and in a number, date or yes/no field text with only whitespace is empty.
+  // The operators read a value by the type of its field.
   const columnContext = new Map<string, ColumnFilterContext>(
-    fields.map((f) => {
-      const isText = f.type === 'text' || f.type === 'select';
-      return [f.name, { isText, blankIsEmpty: !isText, isDate: f.type === 'date' }];
-    })
+    fields.map((f) => [f.name, { fieldType: f.type }])
   );
   /** Returns `null` for a node with nothing to test. */
   const prepare = (node: FilterExpression): FilterExpression | null => {
@@ -75,7 +76,9 @@ export function createPredicate<Row extends object>(
     }
     if (!isFilterActive(node)) return null;
     // A field that is not declared is not a date field.
-    if (!columnContext.has(node.field)) columnContext.set(node.field, { isDate: false });
+    if (!columnContext.has(node.field)) {
+      columnContext.set(node.field, { undeclared: true } as UndeclaredContext);
+    }
     const type = types.get(node.field);
     return type && misfitsField(type, node.operator, node.value) ? null : node;
   };

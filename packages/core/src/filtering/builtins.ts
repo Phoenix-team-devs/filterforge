@@ -9,8 +9,7 @@
  * and the `applies` predicate dispatches by inspecting the leaf value type at
  * evaluation time.
  */
-import type { FilterLeafValue, OperatorDefinition } from './types';
-import type { FieldType } from './rows';
+import type { FilterLeafValue, OperatorDefinition, FieldType } from './types';
 import { defineOperator, getOperatorDefinition } from './operatorRegistry';
 import { isoWithLatinDigits, parseDateText, parseTypedDateTime } from './typedDateParser';
 
@@ -127,6 +126,11 @@ function toComparableDateMs(v: unknown): number {
     return parseDateText(trimmed);
   }
   return Number.NaN;
+}
+
+/** A `'text'` or `'select'` field: what is written there is not a date or time. */
+function isTextType(type: FieldType | undefined): boolean {
+  return type === 'text' || type === 'select';
 }
 
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -396,11 +400,8 @@ const equalsOp: OperatorDefinition = {
     if (leafValue instanceof Date) return Number.isNaN(leafValue.getTime());
     return emptyForText(leafValue);
   },
-  applies: (
-    cellValue,
-    leafValue,
-    { caseSensitive, isText, isDate, strictMatching, ...options }
-  ) => {
+  applies: (cellValue, leafValue, opts) => {
+    const { caseSensitive, fieldType, strictMatching, ...options } = opts;
     // Boolean dispatch.
     if (typeof leafValue === 'boolean') {
       if (cellValue == null) return false;
@@ -439,9 +440,12 @@ const equalsOp: OperatorDefinition = {
     // Text dispatch (string or null).
     const lvStr = leafValue == null ? '' : String(leafValue);
     // Only a date field holds dates and times. Any other field compares what is written, as does a
-    // value that is not a date or time (`'90:00'`). `isDate` is unset when the field type is unknown.
+    // value that is not a date or time (`'90:00'`). With no type and no field list, the type is unknown.
     // Strict: a `Date` cell is a date; text is compared as written.
-    if (!isText && isDate !== false && (!strictMatching || cellValue instanceof Date)) {
+    const holdsDates = fieldType
+      ? fieldType === 'date'
+      : !(opts as { undeclared?: boolean }).undeclared;
+    if (holdsDates && (!strictMatching || cellValue instanceof Date)) {
       const range = readDateRange(lvStr, options);
       const side = range ? compareToRange(cellValue, range) : Number.NaN;
       if (!Number.isNaN(side)) return side === 0;
@@ -558,7 +562,7 @@ const betweenOp: OperatorDefinition = {
     }
     // Date pair: from the first moment of the earlier end to the last moment of the later one.
     // Never on a text field: what is written there is not a date.
-    if (options.isText) return false;
+    if (isTextType(options.fieldType)) return false;
     const a = readBound(rawA, options);
     const b = readBound(rawB, options);
     if (!a || !b || a.time !== b.time) return false;
@@ -585,7 +589,7 @@ const beforeOp: OperatorDefinition = {
     return false;
   },
   applies: (cellValue, leafValue, options) => {
-    if (options.isText) return false;
+    if (isTextType(options.fieldType)) return false;
     const range = readBound(leafValue, options);
     return range !== null && compareToRange(cellValue, range) < 0;
   },
@@ -600,7 +604,7 @@ const afterOp: OperatorDefinition = {
   ignoresValue: false,
   isValueEmpty: beforeOp.isValueEmpty,
   applies: (cellValue, leafValue, options) => {
-    if (options.isText) return false;
+    if (isTextType(options.fieldType)) return false;
     const range = readBound(leafValue, options);
     return range !== null && compareToRange(cellValue, range) > 0;
   },
@@ -610,9 +614,10 @@ const afterOp: OperatorDefinition = {
 /* Universal empty-axis operators                                      */
 /* ------------------------------------------------------------------ */
 
-/** Text with only whitespace is a value, unless the field says it is empty. */
-function cellIsEmpty(cellValue: unknown, blankIsEmpty?: boolean): boolean {
+/** Text with only whitespace is a value, except in a number, date or yes/no field. */
+function cellIsEmpty(cellValue: unknown, fieldType?: FieldType): boolean {
   if (cellValue == null) return true;
+  const blankIsEmpty = fieldType !== undefined && !isTextType(fieldType);
   if (typeof cellValue === 'string') return (blankIsEmpty ? cellValue.trim() : cellValue) === '';
   if (typeof cellValue === 'number') return Number.isNaN(cellValue);
   if (cellValue instanceof Date) return Number.isNaN(cellValue.getTime());
@@ -627,7 +632,7 @@ const isEmptyOp: OperatorDefinition = {
   caseSensitive: false,
   ignoresValue: true,
   isValueEmpty: alwaysActive,
-  applies: (cellValue, _leafValue, { blankIsEmpty }) => cellIsEmpty(cellValue, blankIsEmpty),
+  applies: (cellValue, _leafValue, { fieldType }) => cellIsEmpty(cellValue, fieldType),
 };
 
 const isNotEmptyOp: OperatorDefinition = {
@@ -638,7 +643,7 @@ const isNotEmptyOp: OperatorDefinition = {
   caseSensitive: false,
   ignoresValue: true,
   isValueEmpty: alwaysActive,
-  applies: (cellValue, _leafValue, { blankIsEmpty }) => !cellIsEmpty(cellValue, blankIsEmpty),
+  applies: (cellValue, _leafValue, { fieldType }) => !cellIsEmpty(cellValue, fieldType),
 };
 
 /* ------------------------------------------------------------------ */

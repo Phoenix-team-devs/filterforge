@@ -2,29 +2,33 @@
  * Pure filter-expression evaluator + active-filter derivation +
  * structural-equality predicate.
  */
-import type { FilterExpression, FilterGroup, FilterLeaf } from './types';
+import type { FieldType, FilterExpression, FilterGroup, FilterLeaf } from './types';
 import type { FieldFormat } from '../formatting/types';
 import { getOperatorDefinition } from './operatorRegistry';
 
 /**
- * Per-field context: the field's display format, the default locale and whether it holds text, passed down to the
+ * Per-field context: the field's display format, the default locale and its type, passed down to the
  * operators. Optional everywhere — `undefined` falls back to the no-format operator path (direct ISO matching).
  */
 export interface ColumnFilterContext {
   columnFormat?: FieldFormat;
   defaultLocale?: string;
-  /** `true` when the field holds text, so a value such as `09:15` is not read as a time. */
-  isText?: boolean;
-  /** `true` for a number, date or yes/no field, where text with only whitespace counts as empty. */
-  blankIsEmpty?: boolean;
-  /** `false` when the field does not hold dates or times, so `equals` compares a text value as text. */
-  isDate?: boolean;
+  /**
+   * The type of the field, as in `FieldDef`. It decides how values are read: text on a `'text'` or
+   * `'select'` field is never a date or time, and only on a `'date'` field (or when no type is given)
+   * are `equals` values read as dates. On a `'number'`, `'date'` or `'boolean'` field, text with only
+   * whitespace counts as empty.
+   */
+  fieldType?: FieldType;
 }
+
+/** Not public: `createPredicate` marks a field that is not in its list, which is not a date field. */
+export type UndeclaredContext = ColumnFilterContext & { undeclared?: boolean };
 
 export interface EvaluateFilterExpressionOptions {
   /**
    * Context per field name. When omitted, operators receive
-   * `columnFormat`, `defaultLocale`, `isText`, `blankIsEmpty` and `isDate` as `undefined` — equivalent to
+   * `columnFormat`, `defaultLocale` and `fieldType` as `undefined` — equivalent to
    * the behavior before format-aware coercion.
    */
   columnContext?: ReadonlyMap<string, ColumnFilterContext>;
@@ -106,9 +110,8 @@ function evalLeaf(
     caseSensitive,
     columnFormat: ctx?.columnFormat,
     defaultLocale: ctx?.defaultLocale,
-    isText: ctx?.isText,
-    blankIsEmpty: ctx?.blankIsEmpty,
-    isDate: ctx?.isDate,
+    fieldType: ctx?.fieldType,
+    ...((ctx as UndeclaredContext | undefined)?.undeclared && { undeclared: true }),
     strictMatching: options?.strictMatching,
   });
 }

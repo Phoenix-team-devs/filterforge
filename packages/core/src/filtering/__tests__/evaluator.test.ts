@@ -723,3 +723,53 @@ describe('evaluator — columnContext threading', () => {
 // Silence "defineOperator imported but unused" — kept here in case future
 // negative cases extend the file with a custom op registration before each.
 void defineOperator;
+
+describe('fieldType in columnContext', () => {
+  const match = (
+    operator: string,
+    value: unknown,
+    cell: unknown,
+    fieldType?: 'text' | 'number' | 'date' | 'boolean' | 'select'
+  ) =>
+    evaluateFilterExpression(
+      { type: 'filter', field: 'f', operator, value } as FilterExpression,
+      null,
+      () => cell,
+      fieldType && { columnContext: new Map([['f', { fieldType }]]) }
+    );
+  const all = [undefined, 'text', 'number', 'date', 'boolean', 'select'] as const;
+
+  it('reads equals text as a date only on a date field or with no type', () => {
+    const day = new Date(2026, 0, 15, 12);
+    expect(all.map((t) => match('equals', '2026-01-15', day, t))).toEqual([
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it('skips date checks only on a text or select field', () => {
+    expect(all.map((t) => match('before', '2026-02-01', '2026-01-15', t))).toEqual([
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it('reads blank text as empty only on a number, date or yes/no field', () => {
+    expect(all.map((t) => match('is-empty', null, '  ', t))).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
+});
