@@ -4,7 +4,7 @@
  */
 import type { FieldDef } from '../filtering/rows';
 import type { FilterExpression, FilterLeafValue } from '../filtering/types';
-import { misfitsField } from '../filtering/builtins';
+import { isBlankForField, misfitsField } from '../filtering/builtins';
 
 export const FILTER_SPEC_VERSION = 1;
 
@@ -115,7 +115,8 @@ export interface ValidateFilterOptions {
 /**
  * Checks a parsed JSON filter and returns the filter tree, ready to evaluate. With `fields`, it also
  * refuses a date that does not exist in `equals` and `not-equals` on a date field, a text operator or a
- * number check on a date field, and `before`, `after` or a `between` of dates on a text or select field.
+ * number check on a date field, `before`, `after` or a `between` of dates on a text or select field, and
+ * an `equals` or `not-equals` value of only whitespace on a number, date or yes/no field.
  *
  * Accepts a bare tree or the envelope `{ version: 1, filter }`. In the returned tree the old
  * `columnId` is renamed to `field`, and a number given to `starts-with` becomes a string. Operators
@@ -195,6 +196,8 @@ export function validateFilter(
         fail(`${path}/value`, `"${operator}" needs ${rule.expected}.`);
       } else if (type && misfitsField(type, operator, value)) {
         fail(`${path}/operator`, `"${operator}" does not fit a ${type} field.`);
+      } else if (type && isBlankForField(type, operator, value)) {
+        fail(`${path}/value`, `"${operator}" needs a value on a ${type} field.`);
       } else if (
         rule === EQUALITY &&
         type === 'date' &&

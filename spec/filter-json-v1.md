@@ -77,6 +77,9 @@ format does not know the type of a field, so a text operator or a number check (
 
 To find empty values use `is-empty`, not `equals` with an empty string.
 
+On number, date and yes/no fields, an `equals` or `not-equals` value of only whitespace is not a value. A reader that
+knows the fields should report it and, when filtering, skip the condition as if it were not there.
+
 On number, date and yes/no fields, `NaN` and text with only whitespace are empty values: `is-empty` matches
 them. On text and select fields, text with only whitespace is not empty. In `@filterforge/core`, `filterRows` and
 `createPredicate` go by the declared type of the field; with `evaluateFilterExpression`, set the `fieldType` of
