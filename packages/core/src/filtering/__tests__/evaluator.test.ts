@@ -7,7 +7,8 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import type { FilterExpression } from '../types';
-import { evaluateFilterExpression, isFilterActive, isFilterExpressionEqual } from '../evaluator';
+import { evaluateFilterExpression, isFilterExpressionEqual } from '../evaluator';
+import { isFilterActive as activeWithFields } from '../rows';
 import { defineOperator, getOperatorDefinition } from '../operatorRegistry';
 // Side-effect import — ensures built-ins are registered.
 import '../builtins';
@@ -73,6 +74,9 @@ function dateLeaf(operator: string, value: unknown): FilterExpression {
     ],
   };
 }
+
+/** With no fields, no condition is skipped for its field. */
+const isFilterActive = (tree: FilterExpression) => activeWithFields(tree, { fields: [] });
 
 describe('evaluator — text operators (case-sensitivity axis)', () => {
   it('text contains case-insensitive matches substring (default)', () => {

@@ -167,7 +167,8 @@ describe('validateFilter', () => {
     for (const { key } of listOperators()) {
       for (const value of ['', [null, null], ['', ''], ['2026-01-01', ''], null]) {
         const result = validateFilter(leaf(key, value));
-        if (result.ok) expect(isFilterActive(result.value), `${key} ${value}`).toBe(true);
+        if (result.ok)
+          expect(isFilterActive(result.value, { fields: [] }), `${key} ${value}`).toBe(true);
       }
     }
   });

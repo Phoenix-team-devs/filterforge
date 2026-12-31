@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
   createPredicate,
+  isFilterActive,
   evaluateFilterExpression,
   filterRows,
   type FieldDef,
@@ -507,5 +508,33 @@ describe('a value of only whitespace on a number, date or yes/no field', () => {
       expect([count('equals', type), count('not-equals', type)]).toEqual([1, 1]);
       expect([count('equals', type, true), count('not-equals', type, true)]).toEqual([1, 1]);
     }
+  });
+});
+
+describe('isFilterActive with fields', () => {
+  const skipped = [
+    leaf('joined', 'gt', 5),
+    leaf('joined', 'contains', '2026'),
+    leaf('name', 'before', '2026-01-15'),
+    leaf('joined', 'equals', '  '),
+    leaf('name', 'contains', ''),
+    leaf('name', 'no-such-operator', 'x'),
+  ];
+  const active = (tree: FilterExpression) => isFilterActive(tree, { fields });
+
+  it('is false when every condition is skipped, also inside a not group', () => {
+    for (const condition of skipped) {
+      expect(active(condition)).toBe(false);
+      expect(active({ type: 'and', not: true, children: [condition] })).toBe(false);
+    }
+    expect(active(and(...skipped, and()))).toBe(false);
+  });
+
+  it('is true when one condition is applied', () => {
+    expect(active(and(...skipped, leaf('name', 'contains', 'a')))).toBe(true);
+    expect(active({ type: 'and', not: true, children: [leaf('joined', 'is-empty', null)] })).toBe(
+      true
+    );
+    expect(active(leaf('not-declared', 'gt', 5))).toBe(true);
   });
 });
