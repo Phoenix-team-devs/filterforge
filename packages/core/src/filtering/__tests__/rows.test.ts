@@ -487,3 +487,25 @@ describe('a field named like a built-in property', () => {
     expect(createPredicate(tree, { fields: [] })(new Child())).toBe(true);
   });
 });
+
+describe('a value of only whitespace on a number, date or yes/no field', () => {
+  const types = ['number', 'date', 'boolean', 'text', 'select'] as const;
+  const rows = [{ v: '  ' }, { v: 'x' }];
+  const count = (operator: string, type: (typeof types)[number], not = false) => {
+    const tree = { ...and(leaf('v', operator, '  ')), ...(not && { not }) };
+    return filterRows(rows, tree, { fields: [{ name: 'v', label: 'v', type }] }).length;
+  };
+
+  it.each([false, true])('is ignored, also in a not group (not: %s)', (not) => {
+    for (const type of ['number', 'date', 'boolean'] as const) {
+      expect([count('equals', type, not), count('not-equals', type, not)]).toEqual([2, 2]);
+    }
+  });
+
+  it('is still a value on a text or select field', () => {
+    for (const type of ['text', 'select'] as const) {
+      expect([count('equals', type), count('not-equals', type)]).toEqual([1, 1]);
+      expect([count('equals', type, true), count('not-equals', type, true)]).toEqual([1, 1]);
+    }
+  });
+});

@@ -268,6 +268,15 @@ export function misfitsField(type: FieldType, operator: string, value: unknown):
   return operator === 'between' && Array.isArray(value) && !value.every(isNumberEnd);
 }
 
+/**
+ * Whether an `equals` or `not-equals` value is only whitespace on a number, date or yes/no field.
+ * Such a field reads it as empty, so it is no value to compare with.
+ */
+export function isBlankForField(type: FieldType, operator: string, value: unknown): boolean {
+  if (isTextType(type) || (operator !== 'equals' && operator !== 'not-equals')) return false;
+  return typeof value === 'string' && value.trim() === '';
+}
+
 /** A range is empty until both ends have a value. */
 function emptyForRange(v: FilterLeafValue): boolean {
   if (!Array.isArray(v) || v.length !== 2) return true;

@@ -8,7 +8,7 @@ import {
   type UndeclaredContext,
 } from './evaluator';
 import type { FieldType, FilterExpression, FilterOperator } from './types';
-import { misfitsField } from './builtins';
+import { isBlankForField, misfitsField } from './builtins';
 
 export type { FieldType };
 
@@ -57,7 +57,8 @@ export interface RowFilterOptions {
  * Only on a `'date'` field are `equals` and `not-equals` values read as dates or times. On any other
  * field a value such as `09:15` is compared as text.
  *
- * On a `'number'`, `'date'` or `'boolean'` field, text with only whitespace counts as empty.
+ * On a `'number'`, `'date'` or `'boolean'` field, text with only whitespace counts as empty, and an
+ * `equals` or `not-equals` condition with such a value is ignored.
  */
 export function createPredicate<Row extends object>(
   tree: FilterExpression,
@@ -80,7 +81,11 @@ export function createPredicate<Row extends object>(
       columnContext.set(node.field, { undeclared: true } as UndeclaredContext);
     }
     const type = types.get(node.field);
-    return type && misfitsField(type, node.operator, node.value) ? null : node;
+    if (!type) return node;
+    const skipped =
+      misfitsField(type, node.operator, node.value) ||
+      isBlankForField(type, node.operator, node.value);
+    return skipped ? null : node;
   };
 
   const prepared = prepare(tree);

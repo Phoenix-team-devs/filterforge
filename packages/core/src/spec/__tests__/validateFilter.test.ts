@@ -333,3 +333,21 @@ describe('validateFilter: an operator that does not fit its field', () => {
     expect(validateFilter(json).ok).toBe(true);
   });
 });
+
+describe('validateFilter: a value of only whitespace', () => {
+  const result = (operator: string, type: 'number' | 'date' | 'boolean' | 'text' | 'select') =>
+    validateFilter(
+      { type: 'filter', field: 'v', operator, value: '  ' },
+      { fields: [{ name: 'v', type }] }
+    );
+
+  it.each(['equals', 'not-equals'])('is a wrong value of %s on number, date and yes/no', (op) => {
+    for (const type of ['number', 'date', 'boolean'] as const) {
+      expect(result(op, type)).toMatchObject({
+        ok: false,
+        errors: [{ path: '/value', message: `"${op}" needs a value on a ${type} field.` }],
+      });
+    }
+    for (const type of ['text', 'select'] as const) expect(result(op, type).ok).toBe(true);
+  });
+});
