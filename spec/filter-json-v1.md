@@ -128,7 +128,7 @@ not affected.
 - **A time of day** is `HH:mm` or `HH:mm:ss`, in 24-hour form. Only a date field reads an `equals` or `not-equals` value as
   a date or time; on any other field such a value, and a date-shaped one, is text. In `@filterforge/core`,
   `filterRows` and `createPredicate` do this from the declared field types; with `evaluateFilterExpression`, set the
-  `fieldType` of the field in `columnContext`. With no `fieldType` there, `equals` reads a date-shaped value as a date.
+  `fieldType` of the field in `columnContext`. With no `fieldType` there, `equals` and `not-equals` read a date or time value as a date or time.
 - A date or time stands for all of what is written: `2026-01-15` is the whole day, `09:15` is 09:15:00 to
   09:15:59, and `09:15:30` is that whole second. So `equals` with `09:15` matches 09:15:30, `after` with `09:15`
   starts at 09:16, and `between` with `17:00` as its later end includes 17:00:30.
