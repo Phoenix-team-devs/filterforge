@@ -117,20 +117,17 @@ function evalLeaf(
 }
 
 /**
- * Whether the tree filters anything at all.
+ * Whether a node has something to test.
  *
- * - Empty group (no children) → not active.
- * - Leaf with empty value (per operator's `isValueEmpty`) → not active.
- * - Leaf with `ignoresValue: true` (is-empty / is-not-empty) → always
- *   active.
- * - Unknown operator → not active.
- * - Group with at least one active descendant → active.
+ * - Empty group (no children) → no.
+ * - Leaf with empty value (per operator's `isValueEmpty`) → no.
+ * - Leaf with `ignoresValue: true` (is-empty / is-not-empty) → always.
+ * - Unknown operator → no.
+ * - Group with at least one such descendant → yes.
+ *
+ * Field types are not looked at here; `isFilterActive` in `rows.ts` does that.
  */
-export function isFilterActive(tree: FilterExpression): boolean {
-  return isNodeActive(tree);
-}
-
-function isNodeActive(node: FilterExpression): boolean {
+export function isNodeActive(node: FilterExpression): boolean {
   if (node.type === 'and' || node.type === 'or') {
     for (const child of node.children) {
       if (isNodeActive(child)) return true;

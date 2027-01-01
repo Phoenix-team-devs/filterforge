@@ -3,7 +3,7 @@
  */
 import {
   evaluateFilterExpression,
-  isFilterActive,
+  isNodeActive,
   type ColumnFilterContext,
   type UndeclaredContext,
 } from './evaluator';
@@ -42,6 +42,43 @@ export interface RowFilterOptions {
 }
 
 /**
+ * The part of a tree that filtering applies, or `null` when there is none. `onField` receives the
+ * field of each condition that has a value.
+ */
+function appliedPart(
+  node: FilterExpression,
+  types: ReadonlyMap<string, FieldType>,
+  onField?: (field: string) => void
+): FilterExpression | null {
+  if (node.type !== 'filter') {
+    const children = node.children
+      .map((child) => appliedPart(child, types, onField))
+      .filter((child) => child !== null);
+    return children.length > 0 ? { ...node, children: children as FilterExpression[] } : null;
+  }
+  if (!isNodeActive(node)) return null;
+  onField?.(node.field);
+  const type = types.get(node.field);
+  if (!type) return node;
+  const skipped =
+    misfitsField(type, node.operator, node.value) ||
+    isBlankForField(type, node.operator, node.value);
+  return skipped ? null : node;
+}
+
+/**
+ * Whether `filterRows` with the same fields applies at least one condition of the tree. `false` when
+ * the tree is empty or every condition is ignored (no value yet, unknown operator, or it does not fit
+ * its field).
+ */
+export function isFilterActive(
+  tree: FilterExpression,
+  { fields }: { fields: readonly Pick<FieldDef, 'name' | 'type'>[] }
+): boolean {
+  return appliedPart(tree, new Map(fields.map((f) => [f.name, f.type]))) !== null;
+}
+
+/**
  * Turns a filter tree into a function that tests one row.
  *
  * Conditions without a value yet and empty groups are ignored. A field a row does not have counts as
@@ -69,26 +106,12 @@ export function createPredicate<Row extends object>(
   const columnContext = new Map<string, ColumnFilterContext>(
     fields.map((f) => [f.name, { fieldType: f.type }])
   );
-  /** Returns `null` for a node with nothing to test. */
-  const prepare = (node: FilterExpression): FilterExpression | null => {
-    if (node.type !== 'filter') {
-      const children = node.children.map(prepare).filter((child) => child !== null);
-      return children.length > 0 ? { ...node, children: children as FilterExpression[] } : null;
-    }
-    if (!isFilterActive(node)) return null;
+  const prepared = appliedPart(tree, types, (field) => {
     // A field that is not declared is not a date field.
-    if (!columnContext.has(node.field)) {
-      columnContext.set(node.field, { undeclared: true } as UndeclaredContext);
+    if (!columnContext.has(field)) {
+      columnContext.set(field, { undeclared: true } as UndeclaredContext);
     }
-    const type = types.get(node.field);
-    if (!type) return node;
-    const skipped =
-      misfitsField(type, node.operator, node.value) ||
-      isBlankForField(type, node.operator, node.value);
-    return skipped ? null : node;
-  };
-
-  const prepared = prepare(tree);
+  });
   if (prepared === null) return () => true;
   return (row) => {
     // Getters of a class live on its prototype, so inherited values are read too, except the names

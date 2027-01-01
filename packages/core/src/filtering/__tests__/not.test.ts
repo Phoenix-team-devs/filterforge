@@ -1,11 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
   evaluateFilterExpression,
-  isFilterActive,
+  isFilterActive as activeWithFields,
   isFilterExpressionEqual,
   type FilterExpression,
   type FilterLeaf,
 } from '..';
+
+/** With no fields, no condition is skipped for its field. */
+const isFilterActive = (tree: FilterExpression) => activeWithFields(tree, { fields: [] });
 
 const city = (value: string): FilterLeaf => ({
   type: 'filter',
