@@ -168,9 +168,9 @@ if (result.ok) {
 
 `validateFilter` checks the format. It does not know which custom operators your app has, and it knows the
 fields only when you pass them: `validateFilter(json, { fields })` also refuses a date that does not exist in
-`equals` and `not-equals` on a date field, and an operator that does not fit its field. A
-server must still check that the user may filter by a field, and must never build SQL from the text of a
-filter.
+`equals` and `not-equals` on a date field, an operator that does not fit its field, and an `equals` or
+`not-equals` value of only whitespace on a number, date or yes/no field. A server must still check that the
+user may filter by a field, and must never build SQL from the text of a filter.
 
 In other languages, use the JSON Schema. Its date and time patterns need a regular expression engine with
 negative lookahead, `(?!...)`. JavaScript and .NET have it. The standard engines of Go and Rust do not, so there
